@@ -10,7 +10,19 @@
       ? require('./sampleData.js')
       : root.LiftLog.SampleData;
 
-  const { STORAGE_KEYS, BODY_PARTS, BODY_PART_MAP } = Constants;
+  const { STORAGE_KEYS, BODY_PARTS, BODY_PART_MAP, TIMER_CONFIG, REALTIME_CONFIG } = Constants;
+
+  function isValidLocalDateString(dateStr) {
+    if (typeof dateStr !== 'string') return false;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+    if (!match) return false;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const d = new Date(year, month - 1, day, 0, 0, 0, 0);
+    return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+  }
 
   function getStorage() {
     try {
@@ -25,7 +37,8 @@
 
   function sanitizeWorkout(item, fallbackIndex) {
     if (!item || typeof item !== 'object') return null;
-    const date = typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date) ? item.date : null;
+    const rawDate = typeof item.date === 'string' ? item.date.trim() : '';
+    const date = isValidLocalDateString(rawDate) ? rawDate : null;
     const bodyPart = BODY_PART_MAP[item.bodyPart] ? item.bodyPart : null;
     const exerciseName = typeof item.exerciseName === 'string' ? item.exerciseName.trim() : '';
     const weight = Number(item.weight);
@@ -329,6 +342,140 @@
     return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
+  function addWorkoutsBatch(workouts, inputs) {
+    const baseTime = Date.now();
+    const candidates = (inputs || [])
+      .map((input, idx) =>
+        sanitizeWorkout(
+          {
+            ...input,
+            id: `${generateId()}_${idx}`,
+            createdAt: baseTime + idx,
+          },
+          idx
+        )
+      )
+      .filter(Boolean);
+
+    if (candidates.length === 0) {
+      return { workouts: workouts || [], added: [] };
+    }
+
+    const next = [...(workouts || []), ...candidates];
+    saveWorkouts(next, { isSample: false });
+    return { workouts: next, added: candidates };
+  }
+
+  function loadTimerPrefs() {
+    const defaultDuration = TIMER_CONFIG ? TIMER_CONFIG.defaultDurationSec : 90;
+    const minDuration = TIMER_CONFIG ? TIMER_CONFIG.minDurationSec : 15;
+    const maxDuration = TIMER_CONFIG ? TIMER_CONFIG.maxDurationSec : 3600;
+    const defaults = { durationSec: defaultDuration, muted: false, autoStart: true };
+    const storage = getStorage();
+    if (!storage) return defaults;
+    try {
+      const raw = storage.getItem(STORAGE_KEYS.timerPrefs);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaults;
+      const dur = Number(parsed.durationSec);
+      const durationSec =
+        Number.isFinite(dur) && dur >= minDuration && dur <= maxDuration
+          ? Math.round(dur)
+          : defaults.durationSec;
+      return {
+        durationSec,
+        muted: typeof parsed.muted === 'boolean' ? parsed.muted : defaults.muted,
+        autoStart: typeof parsed.autoStart === 'boolean' ? parsed.autoStart : defaults.autoStart,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  function saveTimerPrefs(prefs) {
+    const defaultDuration = TIMER_CONFIG ? TIMER_CONFIG.defaultDurationSec : 90;
+    const minDuration = TIMER_CONFIG ? TIMER_CONFIG.minDurationSec : 15;
+    const maxDuration = TIMER_CONFIG ? TIMER_CONFIG.maxDurationSec : 3600;
+    const dur = Number(prefs && prefs.durationSec);
+    const normalized = {
+      durationSec:
+        Number.isFinite(dur) && dur >= minDuration && dur <= maxDuration
+          ? Math.round(dur)
+          : defaultDuration,
+      muted: Boolean(prefs && prefs.muted),
+      autoStart: prefs && typeof prefs.autoStart === 'boolean' ? prefs.autoStart : true,
+    };
+    const storage = getStorage();
+    if (storage) {
+      try {
+        storage.setItem(STORAGE_KEYS.timerPrefs, JSON.stringify(normalized));
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+    return normalized;
+  }
+
+  function loadRealtimeDraft() {
+    const maxSets = REALTIME_CONFIG ? REALTIME_CONFIG.maxSets : 30;
+    const storage = getStorage();
+    if (!storage) return null;
+    try {
+      const raw = storage.getItem(STORAGE_KEYS.realtimeDraft);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.sets)) return null;
+      const bodyPart = BODY_PART_MAP[parsed.bodyPart] ? parsed.bodyPart : 'chest';
+      const exerciseName = typeof parsed.exerciseName === 'string' ? parsed.exerciseName : '';
+      const memo = typeof parsed.memo === 'string' ? parsed.memo : '';
+      const sets = parsed.sets
+        .slice(0, maxSets)
+        .map((row) => ({
+          weight: row && row.weight !== undefined && row.weight !== null ? String(row.weight) : '',
+          reps: row && row.reps !== undefined && row.reps !== null ? String(row.reps) : '',
+          completed: Boolean(row && row.completed),
+        }));
+      if (sets.length === 0) return null;
+      return { bodyPart, exerciseName, memo, sets };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveRealtimeDraft(draft) {
+    const maxSets = REALTIME_CONFIG ? REALTIME_CONFIG.maxSets : 30;
+    const storage = getStorage();
+    if (!storage || !draft || typeof draft !== 'object') return;
+    try {
+      const payload = {
+        bodyPart: BODY_PART_MAP[draft.bodyPart] ? draft.bodyPart : 'chest',
+        exerciseName: typeof draft.exerciseName === 'string' ? draft.exerciseName : '',
+        memo: typeof draft.memo === 'string' ? draft.memo : '',
+        sets: Array.isArray(draft.sets)
+          ? draft.sets.slice(0, maxSets).map((row) => ({
+              weight: row && row.weight !== undefined && row.weight !== null ? String(row.weight) : '',
+              reps: row && row.reps !== undefined && row.reps !== null ? String(row.reps) : '',
+              completed: Boolean(row && row.completed),
+            }))
+          : [],
+      };
+      storage.setItem(STORAGE_KEYS.realtimeDraft, JSON.stringify(payload));
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+
+  function clearRealtimeDraft() {
+    const storage = getStorage();
+    if (!storage) return;
+    try {
+      storage.removeItem(STORAGE_KEYS.realtimeDraft);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   function addWorkout(workouts, input) {
     const candidate = sanitizeWorkout({
       ...input,
@@ -409,6 +556,7 @@
     loadWorkouts,
     saveWorkouts,
     addWorkout,
+    addWorkoutsBatch,
     updateWorkout,
     deleteWorkout,
     clearWorkouts,
@@ -420,6 +568,11 @@
     finishTutorialAndClearSample,
     loadTheme,
     saveTheme,
+    loadTimerPrefs,
+    saveTimerPrefs,
+    loadRealtimeDraft,
+    saveRealtimeDraft,
+    clearRealtimeDraft,
     getDefaultPresets,
     sanitizePresetList,
     loadPresets,

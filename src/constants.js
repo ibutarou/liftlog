@@ -57,6 +57,45 @@
     meta: 'liftlog_meta_v1',
     theme: 'liftlog_theme_v1',
     presets: 'liftlog_presets_v1',
+    timerPrefs: 'liftlog_timer_prefs_v1',
+    realtimeDraft: 'liftlog_realtime_draft_v1',
+  };
+
+  const TAB_ORDER = ['record', 'growth', 'balance', 'history'];
+
+  const TIMER_CONFIG = {
+    defaultDurationSec: 90,
+    minDurationSec: 15,
+    maxDurationSec: 3600,
+    stepDeltaSec: 15,
+    tickIntervalMs: 200,
+    flashDurationMs: 950,
+    autoHideDelayMs: 2200,
+    vibratePattern: [220, 100, 220, 100, 320],
+  };
+
+  const REALTIME_CONFIG = {
+    defaultSetCount: 3,
+    maxSets: 30,
+    weightStepKg: 2.5,
+    repsStep: 1,
+  };
+
+  const SWIPE_CONFIG = {
+    lockStartDistancePx: 7,
+    lockHorizontalRatio: 1.15,
+    minDistancePx: 42,
+    flickDistancePx: 28,
+    flickVelocityPxPerMs: 0.28,
+    horizontalRatio: 1.2,
+    maxDurationMs: 1200,
+    transitionFallbackMs: 230,
+    stageGapPx: 16,
+  };
+
+  const UI_TIMING = {
+    toastDurationMs: 3600,
+    resizeDebounceMs: 120,
   };
 
   const api = {
@@ -64,6 +103,11 @@
     BODY_PART_MAP,
     PERIOD_OPTIONS,
     STORAGE_KEYS,
+    TAB_ORDER,
+    TIMER_CONFIG,
+    REALTIME_CONFIG,
+    SWIPE_CONFIG,
+    UI_TIMING,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

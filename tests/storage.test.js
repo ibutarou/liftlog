@@ -121,3 +121,78 @@ test('Preset exercise management supports load, add, duplicate rejection, full r
   assert.ok(!resetPresets.chest.includes('ペックフライ'));
   assert.ok(resetPresets.back.includes('ワンハンドロウ'));
 });
+
+test('addWorkoutsBatch, timerPrefs, and realtimeDraft persist cleanly in localStorage', () => {
+  const mock = createMockStorage({
+    [STORAGE_KEYS.workouts]: JSON.stringify([]),
+    [STORAGE_KEYS.meta]: JSON.stringify({ initialized: true, isSample: false, tutorialCompleted: true }),
+  });
+  const Storage = loadFreshStorage(mock);
+
+  // Batch append preserves order and saves in existing workout format
+  const batchRes = Storage.addWorkoutsBatch([], [
+    { date: '2026-11-30', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 2, memo: 'メモ' },
+    { date: '2026-11-30', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 65, reps: 8, sets: 1, memo: 'メモ' },
+  ]);
+  assert.equal(batchRes.added.length, 2);
+  assert.equal(batchRes.workouts.length, 2);
+  assert.ok(batchRes.workouts[1].createdAt > batchRes.workouts[0].createdAt);
+
+  // Timer prefs roundtrip with clamping
+  assert.deepEqual(Storage.loadTimerPrefs(), { durationSec: 90, muted: false, autoStart: true });
+  Storage.saveTimerPrefs({ durationSec: 120, muted: true, autoStart: false });
+  assert.deepEqual(Storage.loadTimerPrefs(), { durationSec: 120, muted: true, autoStart: false });
+
+  // Realtime draft roundtrip + clear
+  assert.equal(Storage.loadRealtimeDraft(), null);
+  Storage.saveRealtimeDraft({
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    memo: '調子良い',
+    sets: [{ weight: '60', reps: '10', completed: true }],
+  });
+  const loadedDraft = Storage.loadRealtimeDraft();
+  assert.equal(loadedDraft.exerciseName, 'ベンチプレス');
+  assert.equal(loadedDraft.sets[0].completed, true);
+  Storage.clearRealtimeDraft();
+  assert.equal(Storage.loadRealtimeDraft(), null);
+});
+
+test('sanitizeWorkout rejects impossible calendar dates while keeping valid records intact', () => {
+  const mock = createMockStorage();
+  const Storage = loadFreshStorage(mock);
+
+  assert.equal(
+    Storage.sanitizeWorkout({
+      date: '2026-02-31',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 60,
+      reps: 10,
+      sets: 3,
+    }),
+    null
+  );
+  assert.equal(
+    Storage.sanitizeWorkout({
+      date: '2026-13-01',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 60,
+      reps: 10,
+      sets: 3,
+    }),
+    null
+  );
+
+  const valid = Storage.sanitizeWorkout({
+    date: '2026-11-30',
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    weight: 60,
+    reps: 10,
+    sets: 3,
+  });
+  assert.equal(valid.date, '2026-11-30');
+  assert.equal(valid.weight, 60);
+});

@@ -28,6 +28,11 @@ const STATIC_ASSETS = {
     relPath: 'src/constants.js',
     contentType: 'application/javascript; charset=utf-8',
   },
+  '/src/icons.js': {
+    filePath: path.join(ROOT_DIR, 'src/icons.js'),
+    relPath: 'src/icons.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
   '/src/calculations.js': {
     filePath: path.join(ROOT_DIR, 'src/calculations.js'),
     relPath: 'src/calculations.js',
@@ -46,6 +51,36 @@ const STATIC_ASSETS = {
   '/src/charts.js': {
     filePath: path.join(ROOT_DIR, 'src/charts.js'),
     relPath: 'src/charts.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
+  '/src/views.js': {
+    filePath: path.join(ROOT_DIR, 'src/views.js'),
+    relPath: 'src/views.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
+  '/src/timerController.js': {
+    filePath: path.join(ROOT_DIR, 'src/timerController.js'),
+    relPath: 'src/timerController.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
+  '/src/presetModal.js': {
+    filePath: path.join(ROOT_DIR, 'src/presetModal.js'),
+    relPath: 'src/presetModal.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
+  '/src/recordController.js': {
+    filePath: path.join(ROOT_DIR, 'src/recordController.js'),
+    relPath: 'src/recordController.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
+  '/src/swipeNavigation.js': {
+    filePath: path.join(ROOT_DIR, 'src/swipeNavigation.js'),
+    relPath: 'src/swipeNavigation.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
+  '/src/tutorial.js': {
+    filePath: path.join(ROOT_DIR, 'src/tutorial.js'),
+    relPath: 'src/tutorial.js',
     contentType: 'application/javascript; charset=utf-8',
   },
   '/src/app.js': {

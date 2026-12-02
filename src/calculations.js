@@ -20,16 +20,35 @@
   }
 
   /**
-   * Parses YYYY-MM-DD into a local midnight Date.
+   * Validates calendar date components without JS Date overflow roll-forward.
+   */
+  function isValidDateParts(year, month1Based, day) {
+    if (!Number.isInteger(year) || !Number.isInteger(month1Based) || !Number.isInteger(day)) {
+      return false;
+    }
+    if (month1Based < 1 || month1Based > 12 || day < 1 || day > 31) {
+      return false;
+    }
+    const candidate = new Date(year, month1Based - 1, day, 0, 0, 0, 0);
+    return (
+      candidate.getFullYear() === year &&
+      candidate.getMonth() === month1Based - 1 &&
+      candidate.getDate() === day
+    );
+  }
+
+  /**
+   * Parses YYYY-MM-DD into a local midnight Date. Rejects impossible calendar dates.
    */
   function parseLocalDate(dateStr) {
     if (typeof dateStr !== 'string') return new Date(NaN);
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
     if (!match) return new Date(NaN);
     const year = Number(match[1]);
-    const month = Number(match[2]) - 1;
+    const month1Based = Number(match[2]);
     const day = Number(match[3]);
-    return new Date(year, month, day, 0, 0, 0, 0);
+    if (!isValidDateParts(year, month1Based, day)) return new Date(NaN);
+    return new Date(year, month1Based - 1, day, 0, 0, 0, 0);
   }
 
   /**
@@ -77,8 +96,13 @@
   }
 
   function sortWorkoutsChronological(workouts) {
-    return [...(workouts || [])].sort((a, b) => {
-      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    const safeList = Array.isArray(workouts)
+      ? workouts.filter((w) => w && typeof w === 'object')
+      : [];
+    return [...safeList].sort((a, b) => {
+      const dateA = typeof a.date === 'string' ? a.date : '';
+      const dateB = typeof b.date === 'string' ? b.date : '';
+      if (dateA !== dateB) return dateA < dateB ? -1 : 1;
       const ca = Number(a.createdAt) || 0;
       const cb = Number(b.createdAt) || 0;
       if (ca !== cb) return ca - cb;
@@ -203,10 +227,10 @@
       };
     }
 
-    const filtered = (existingWorkouts || []).filter(
-      (w) => (!candidate.id || w.id !== candidate.id)
+    const filtered = (Array.isArray(existingWorkouts) ? existingWorkouts : []).filter(
+      (w) => w && typeof w === 'object' && (!candidate || !candidate.id || w.id !== candidate.id)
     );
-    const history = getExerciseHistoryWithPR(filtered, candidate.exerciseName);
+    const history = getExerciseHistoryWithPR(filtered, candidate && candidate.exerciseName);
     const hasHistory = history.totalSessions > 0;
     const prevBestOneRM = history.bestOneRM;
     const prevBestVolume = history.bestVolume;
@@ -271,7 +295,9 @@
    * Filters workouts by period ('all' or number of days inclusive of referenceDate).
    */
   function filterWorkoutsByPeriod(workouts, period, referenceDate) {
-    const list = workouts || [];
+    const list = Array.isArray(workouts)
+      ? workouts.filter((w) => w && typeof w === 'object')
+      : [];
     if (period === 'all' || period === null || period === undefined) {
       return [...list];
     }
@@ -703,17 +729,342 @@
     return { top, left, spotlight };
   }
 
+  /**
+   * Parses a strict positive integer (>= 1). Rejects decimals (e.g. "1.5", "1.0"),
+   * scientific notation, negative values, zero, empty strings, and non-numeric inputs.
+   */
+  function parseStrictPositiveInt(rawValue) {
+    if (typeof rawValue === 'number') {
+      return Number.isInteger(rawValue) && rawValue >= 1 ? rawValue : null;
+    }
+    if (typeof rawValue !== 'string') return null;
+    const trimmed = rawValue.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
+  }
+
+  /**
+   * Validates workout form inputs strictly before saving.
+   */
+  function validateWorkoutInput({ date, exerciseName, weightRaw, repsRaw, setsRaw }) {
+    if (!date || typeof date !== 'string' || !date.trim()) {
+      return { valid: false, field: 'date', error: '日付を入力してください。' };
+    }
+    const trimmedName = typeof exerciseName === 'string' ? exerciseName.trim() : '';
+    if (!trimmedName) {
+      return { valid: false, field: 'exerciseName', error: '種目名を入力または選択してください。' };
+    }
+    const weightStr = weightRaw === undefined || weightRaw === null ? '' : String(weightRaw).trim();
+    const weight = weightStr ? Number(weightStr) : NaN;
+    if (!Number.isFinite(weight) || weight <= 0) {
+      return { valid: false, field: 'weight', error: '重量は0より大きい数値を入力してください。' };
+    }
+    const reps = parseStrictPositiveInt(repsRaw);
+    if (reps === null) {
+      return { valid: false, field: 'reps', error: '回数は1以上の整数を入力してください。' };
+    }
+    const sets = parseStrictPositiveInt(setsRaw);
+    if (sets === null) {
+      return { valid: false, field: 'sets', error: 'セット数は1以上の整数を入力してください。' };
+    }
+    return {
+      valid: true,
+      value: {
+        date: date.trim(),
+        exerciseName: trimmedName,
+        weight,
+        reps,
+        sets,
+      },
+    };
+  }
+
+  /**
+   * Expands the most recent session date for an exercise into individual set objects.
+   */
+  function getPreviousSessionSets(workouts, exerciseName) {
+    const key = normalizeExerciseName(exerciseName);
+    if (!key) return null;
+
+    const matching = sortWorkoutsChronological(workouts).filter(
+      (w) => normalizeExerciseName(w.exerciseName) === key
+    );
+    if (matching.length === 0) return null;
+
+    const latestDate = matching[matching.length - 1].date;
+    const sessionEntries = matching.filter((w) => w.date === latestDate);
+    const expandedSets = [];
+
+    for (const entry of sessionEntries) {
+      const setCount = Math.max(1, Math.min(30, Math.round(Number(entry.sets) || 1)));
+      for (let i = 0; i < setCount && expandedSets.length < 30; i += 1) {
+        expandedSets.push({
+          weight: entry.weight,
+          reps: entry.reps,
+        });
+      }
+    }
+
+    if (expandedSets.length === 0) return null;
+    return {
+      date: latestDate,
+      bodyPart: sessionEntries[sessionEntries.length - 1].bodyPart,
+      sets: expandedSets,
+    };
+  }
+
+  /**
+   * Validates a single realtime workout set row.
+   */
+  function validateRealtimeSet({ weightRaw, repsRaw }) {
+    const weightStr = weightRaw === undefined || weightRaw === null ? '' : String(weightRaw).trim();
+    const weight = weightStr ? Number(weightStr) : NaN;
+    if (!Number.isFinite(weight) || weight <= 0) {
+      return { valid: false, field: 'weight', error: '完了するセットの重量は0より大きい数値を入力してください。' };
+    }
+    const reps = parseStrictPositiveInt(repsRaw);
+    if (reps === null) {
+      return { valid: false, field: 'reps', error: '完了するセットの回数は1以上の整数を入力してください。' };
+    }
+    return { valid: true, weight, reps };
+  }
+
+  /**
+   * Builds standard Workout payload records from checked realtime set rows.
+   * Merges consecutive identical (weight, reps) sets to keep history/charts clean.
+   */
+  function buildWorkoutsFromRealtimeSets({ date, bodyPart, exerciseName, sets, memo = '' }) {
+    if (!date || typeof date !== 'string' || !date.trim()) {
+      return { valid: false, error: '日付を入力してください。' };
+    }
+    const trimmedName = typeof exerciseName === 'string' ? exerciseName.trim() : '';
+    if (!trimmedName) {
+      return { valid: false, error: '種目名を入力または選択してください。' };
+    }
+
+    const completedRows = (Array.isArray(sets) ? sets : []).filter((row) => row && row.completed);
+    if (completedRows.length === 0) {
+      return {
+        valid: false,
+        error: '完了チェック済みのセットがありません。1セット以上チェックしてから完了してください。',
+      };
+    }
+
+    const validatedSets = [];
+    for (let i = 0; i < completedRows.length; i += 1) {
+      const check = validateRealtimeSet({
+        weightRaw: completedRows[i].weight,
+        repsRaw: completedRows[i].reps,
+      });
+      if (!check.valid) {
+        return { valid: false, error: check.error };
+      }
+      validatedSets.push({ weight: check.weight, reps: check.reps });
+    }
+
+    const trimmedMemo = typeof memo === 'string' ? memo.trim() : '';
+    const trimmedDate = date.trim();
+    const records = [];
+    let totalVolume = 0;
+    let bestOneRM = 0;
+
+    for (const s of validatedSets) {
+      totalVolume = Math.round((totalVolume + s.weight * s.reps) * 10) / 10;
+      const oneRM = calculateOneRM(s.weight, s.reps);
+      if (oneRM > bestOneRM) bestOneRM = oneRM;
+
+      const prev = records[records.length - 1];
+      if (prev && prev.weight === s.weight && prev.reps === s.reps) {
+        prev.sets += 1;
+      } else {
+        records.push({
+          date: trimmedDate,
+          bodyPart,
+          exerciseName: trimmedName,
+          weight: s.weight,
+          reps: s.reps,
+          sets: 1,
+          memo: trimmedMemo,
+        });
+      }
+    }
+
+    return {
+      valid: true,
+      records,
+      totalSets: validatedSets.length,
+      totalVolume,
+      bestOneRM,
+    };
+  }
+
+  /**
+   * Copies only weight or reps from a previous session into realtime set rows without touching the other field.
+   */
+  function applyPreviousSessionField(sets, prevSession, field) {
+    const base = Array.isArray(sets) ? sets.map((s) => ({ ...s })) : [];
+    if (field !== 'weight' && field !== 'reps') return base;
+    if (!prevSession || !Array.isArray(prevSession.sets) || prevSession.sets.length === 0) {
+      return base;
+    }
+
+    const targetLen = Math.max(base.length, prevSession.sets.length);
+    const next = Array.from({ length: targetLen }, (_, idx) =>
+      base[idx] ? { ...base[idx] } : { weight: '', reps: '', completed: false }
+    );
+
+    for (let i = 0; i < prevSession.sets.length; i += 1) {
+      const val = prevSession.sets[i][field];
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        next[i][field] = String(val);
+      }
+    }
+    return next;
+  }
+
+  /**
+   * Inherits weight and reps from the immediately preceding set (idx - 1 -> idx).
+   */
+  function inheritFromPreviousSet(sets, targetIdx, { onlyIfEmpty = false } = {}) {
+    if (!Array.isArray(sets)) return [];
+    const next = sets.map((s) => ({ ...s }));
+    if (targetIdx < 1 || targetIdx >= next.length) return next;
+
+    const prev = next[targetIdx - 1];
+    const curr = next[targetIdx];
+    const prevWeight = prev && prev.weight !== undefined && prev.weight !== null ? String(prev.weight).trim() : '';
+    const prevReps = prev && prev.reps !== undefined && prev.reps !== null ? String(prev.reps).trim() : '';
+    const currWeight = curr && curr.weight !== undefined && curr.weight !== null ? String(curr.weight).trim() : '';
+    const currReps = curr && curr.reps !== undefined && curr.reps !== null ? String(curr.reps).trim() : '';
+
+    if (prevWeight !== '' && (!onlyIfEmpty || currWeight === '')) {
+      curr.weight = prevWeight;
+    }
+    if (prevReps !== '' && (!onlyIfEmpty || currReps === '')) {
+      curr.reps = prevReps;
+    }
+    return next;
+  }
+
+  /**
+   * Adjusts weight or reps field value cleanly via +/- delta with field-specific bounds.
+   */
+  function stepSetFieldValue(rawValue, field, delta) {
+    const rawStr = rawValue === undefined || rawValue === null ? '' : String(rawValue).trim();
+    const numeric = rawStr !== '' ? Number(rawStr) : NaN;
+    const base = Number.isFinite(numeric) ? numeric : 0;
+
+    if (field === 'weight') {
+      const next = Math.max(0.5, Math.round((base + (Number(delta) || 0)) * 10) / 10);
+      return String(next);
+    }
+
+    if (field === 'reps') {
+      const next = Math.max(1, Math.round(base) + Math.round(Number(delta) || 0));
+      return String(next);
+    }
+
+    return rawStr;
+  }
+
+  /**
+   * Computes slider min/max/step/value bounds adapted to the current weight.
+   */
+  function computeWeightSliderBounds(currentWeight) {
+    const num = Number(currentWeight);
+    const val = Number.isFinite(num) && num > 0 ? num : 0;
+    const max = Math.max(150, Math.ceil((val + 25) / 25) * 25);
+    return {
+      min: 0,
+      max,
+      step: 2.5,
+      value: Math.min(max, Math.max(0, val)),
+    };
+  }
+
+  /**
+   * Formats whole seconds into MM:SS string.
+   */
+  function formatTimerSeconds(totalSeconds) {
+    const safe = Math.max(0, Math.ceil(Number(totalSeconds) || 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  /**
+   * Computes remaining milliseconds for background-safe timestamp-based countdown.
+   */
+  function computeTimerRemainingMs(timerState, nowMs) {
+    if (!timerState) return 0;
+    if (timerState.status === 'running' && Number.isFinite(timerState.endTimestamp)) {
+      return Math.max(0, timerState.endTimestamp - nowMs);
+    }
+    return Math.max(0, Number(timerState.remainingMs) || 0);
+  }
+
+  /**
+   * Applies +/- second adjustment cleanly across running, paused, idle, and finished states.
+   */
+  function adjustTimerState(timerState, deltaSec, nowMs) {
+    const base = timerState || { durationSec: 90, remainingMs: 90000, endTimestamp: null, status: 'idle' };
+    const deltaMs = (Number(deltaSec) || 0) * 1000;
+
+    if (base.status === 'running' && Number.isFinite(base.endTimestamp)) {
+      const nextRem = Math.max(0, Math.min(3600000, base.endTimestamp - nowMs + deltaMs));
+      const nextDurSec = Math.max(base.durationSec || 15, Math.ceil(nextRem / 1000));
+      return {
+        ...base,
+        durationSec: nextDurSec,
+        endTimestamp: nowMs + nextRem,
+        remainingMs: nextRem,
+      };
+    }
+
+    if (base.status === 'paused') {
+      const nextRem = Math.max(5000, Math.min(3600000, (Number(base.remainingMs) || 0) + deltaMs));
+      const nextDurSec = Math.max(base.durationSec || 15, Math.ceil(nextRem / 1000));
+      return {
+        ...base,
+        durationSec: nextDurSec,
+        remainingMs: nextRem,
+      };
+    }
+
+    const nextDurSec = Math.max(15, Math.min(3600, Math.round((Number(base.durationSec) || 90) + (Number(deltaSec) || 0))));
+    return {
+      ...base,
+      status: 'idle',
+      durationSec: nextDurSec,
+      remainingMs: nextDurSec * 1000,
+      endTimestamp: null,
+    };
+  }
+
   const api = {
     formatLocalDate,
     parseLocalDate,
     daysBetween,
     normalizeExerciseName,
+    parseStrictPositiveInt,
+    validateWorkoutInput,
     calculateOneRM,
     calculateVolume,
     sortWorkoutsChronological,
     sortWorkoutsNewestFirst,
     getExerciseHistoryWithPR,
     getPreviousRecord,
+    getPreviousSessionSets,
+    validateRealtimeSet,
+    buildWorkoutsFromRealtimeSets,
+    applyPreviousSessionField,
+    inheritFromPreviousSet,
+    stepSetFieldValue,
+    computeWeightSliderBounds,
+    formatTimerSeconds,
+    computeTimerRemainingMs,
+    adjustTimerState,
     evaluateNewRecordPR,
     getUniqueExercises,
     filterWorkoutsByPeriod,

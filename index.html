@@ -77,7 +77,7 @@
             <div class="form-card-header">
               <div>
                 <h1 id="record-heading" class="card-title">ワークアウトを記録</h1>
-                <p class="card-subtitle">部位と種目を選んで素早く入力</p>
+                <p class="card-subtitle">部位と種目を選んで1セットずつ記録</p>
               </div>
               <div class="form-header-controls">
                 <label for="inputDate" class="sr-only">日付</label>
@@ -113,87 +113,62 @@
               </div>
             </div>
 
-            <!-- モバイルでも入力直下に前回記録を表示 -->
-            <div id="previousRecordInline" class="prev-record-box" aria-live="polite"></div>
+            <!-- セットごとの記録フォーム -->
+            <div id="realtimeFormBody" class="realtime-form-body">
+              <div id="realtimePrevBar" class="rt-prev-bar" aria-live="polite"></div>
 
-            <div class="numeric-grid">
-              <div class="field-group">
-                <label for="inputWeight" class="field-label">重量 (kg)</label>
-                <div class="stepper-field">
-                  <button type="button" class="stepper-btn" data-target="inputWeight" data-delta="-2.5" aria-label="重量を2.5kg減らす">-2.5</button>
-                  <input
-                    id="inputWeight"
-                    name="weight"
-                    type="number"
-                    inputmode="decimal"
-                    step="0.5"
-                    min="0.5"
-                    placeholder="60"
-                    class="field-input stepper-input"
-                    required
-                  />
-                  <button type="button" class="stepper-btn" data-target="inputWeight" data-delta="2.5" aria-label="重量を2.5kg増やす">+2.5</button>
+              <div class="rt-toolbar">
+                <div id="realtimeProgressSummary" class="rt-progress-summary"></div>
+                <div class="rt-toolbar-controls">
+                  <button type="button" id="openTimerBtn" class="rt-use-timer-btn" aria-pressed="false">
+                    <span class="rt-use-timer-icon" aria-hidden="true"></span>
+                    <span class="rt-use-timer-label">タイマーを使用</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="realtimeAutoTimerToggle"
+                    class="rt-auto-timer-btn"
+                    role="switch"
+                    aria-checked="true"
+                  >
+                    <span>完了時に自動タイマー</span>
+                    <span class="rt-switch-pill">ON</span>
+                  </button>
                 </div>
               </div>
 
-              <div class="field-group">
-                <label for="inputReps" class="field-label">回数 (レップ)</label>
-                <div class="stepper-field">
-                  <button type="button" class="stepper-btn" data-target="inputReps" data-delta="-1" aria-label="回数を1回減らす">-1</button>
-                  <input
-                    id="inputReps"
-                    name="reps"
-                    type="number"
-                    inputmode="numeric"
-                    step="1"
-                    min="1"
-                    placeholder="10"
-                    class="field-input stepper-input"
-                    required
-                  />
-                  <button type="button" class="stepper-btn" data-target="inputReps" data-delta="1" aria-label="回数を1回増やす">+1</button>
+              <div id="realtimeSetsWrap" class="rt-sets-wrap">
+                <div class="rt-sets-head" aria-hidden="true">
+                  <span>SET</span>
+                  <span>参照 / 引継</span>
+                  <span>重量 (kg)</span>
+                  <span>回数</span>
+                  <span>完了</span>
                 </div>
+                <div id="realtimeSetsList" class="rt-sets-list"></div>
               </div>
 
-              <div class="field-group">
-                <label for="inputSets" class="field-label">セット数</label>
-                <div class="stepper-field">
-                  <button type="button" class="stepper-btn" data-target="inputSets" data-delta="-1" aria-label="セット数を1減らす">-1</button>
-                  <input
-                    id="inputSets"
-                    name="sets"
-                    type="number"
-                    inputmode="numeric"
-                    step="1"
-                    min="1"
-                    placeholder="3"
-                    class="field-input stepper-input"
-                    required
-                  />
-                  <button type="button" class="stepper-btn" data-target="inputSets" data-delta="1" aria-label="セット数を1増やす">+1</button>
-                </div>
+              <button type="button" id="addRealtimeSetBtn" class="rt-add-set-btn">
+                ＋ セット追加
+              </button>
+
+              <div class="field-group rt-memo-group">
+                <label for="realtimeMemo" class="field-label">メモ <span class="optional-tag">任意</span></label>
+                <input
+                  id="realtimeMemo"
+                  type="text"
+                  class="field-input"
+                  maxlength="140"
+                  placeholder="フォームの意識点や体調など"
+                />
               </div>
+
+              <p id="realtimeError" class="form-error" hidden></p>
+
+              <button type="button" id="finishRealtimeBtn" class="btn-primary-lg">
+                ワークアウト完了
+              </button>
             </div>
-
-            <div class="field-group">
-              <label for="inputMemo" class="field-label">メモ <span class="optional-tag">任意</span></label>
-              <input
-                id="inputMemo"
-                name="memo"
-                type="text"
-                class="field-input"
-                maxlength="140"
-                placeholder="フォームの意識点や体調など"
-              />
-            </div>
-
-            <div id="liveCalcPreview" class="live-preview-bar" aria-live="polite"></div>
-
-            <p id="formError" class="form-error" hidden></p>
-
-            <button type="submit" id="submitWorkoutBtn" class="btn-primary-lg">
-              記録を保存する
-            </button>
           </form>
         </div>
 
@@ -375,6 +350,46 @@
     </div>
   </main>
 
+  <!-- インターバル終了視覚フラッシュ -->
+  <div id="timerFlashOverlay" class="timer-flash-overlay" aria-hidden="true" hidden></div>
+
+  <!-- 常駐インターバルタイマーバー -->
+  <aside id="intervalTimerBar" class="timer-dock" aria-label="インターバルタイマー" hidden>
+    <div class="timer-progress-track" aria-hidden="true">
+      <div id="timerProgressFill" class="timer-progress-fill"></div>
+    </div>
+    <div class="timer-dock-main">
+      <div class="timer-readout-group">
+        <span class="timer-status-dot" aria-hidden="true"></span>
+        <span id="timerDisplay" class="timer-display">01:30</span>
+        <span id="timerFinishedBadge" class="timer-finished-badge" hidden>インターバル終了！</span>
+      </div>
+      <div class="timer-controls-group">
+        <div class="timer-primary-actions">
+          <button type="button" id="timerMinus15Btn" class="timer-btn-sm" aria-label="15秒減らす">−15秒</button>
+          <button type="button" id="timerToggleBtn" class="timer-btn-primary" aria-label="タイマーを開始">
+            <span class="timer-toggle-icon" aria-hidden="true"></span>
+            <span class="timer-toggle-label">開始</span>
+          </button>
+          <button type="button" id="timerPlus15Btn" class="timer-btn-sm" aria-label="15秒増やす">＋15秒</button>
+        </div>
+        <div class="timer-secondary-actions">
+          <button type="button" id="timerResetBtn" class="timer-btn-icon" aria-label="タイマーをリセット" title="リセット"></button>
+          <button type="button" id="timerMuteBtn" class="timer-btn-icon" aria-pressed="false" aria-label="通知音を消音にする" title="通知音ON/OFF"></button>
+          <button type="button" id="timerExpandBtn" class="timer-btn-icon timer-expand-btn" aria-expanded="false" aria-controls="timerPresetsRow" aria-label="プリセット時間を表示" title="プリセット時間"></button>
+          <button type="button" id="timerCloseBtn" class="timer-btn-icon timer-close-btn" aria-label="タイマーを閉じる" title="閉じる">×</button>
+        </div>
+      </div>
+    </div>
+    <div id="timerPresetsRow" class="timer-presets-row">
+      <span class="timer-presets-label">プリセット</span>
+      <button type="button" class="timer-preset-btn" data-timer-preset="60">60秒</button>
+      <button type="button" class="timer-preset-btn is-selected" data-timer-preset="90">90秒</button>
+      <button type="button" class="timer-preset-btn" data-timer-preset="120">120秒</button>
+      <button type="button" class="timer-preset-btn" data-timer-preset="180">180秒</button>
+    </div>
+  </aside>
+
   <!-- モバイル下部ナビゲーション -->
   <nav class="mobile-bottom-nav" aria-label="モバイルナビゲーション">
     <button type="button" class="mobile-tab is-active" data-tab="record">
@@ -485,10 +500,17 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="src/constants.js"></script>
+  <script src="src/icons.js"></script>
   <script src="src/calculations.js"></script>
   <script src="src/sampleData.js"></script>
   <script src="src/storage.js"></script>
   <script src="src/charts.js"></script>
+  <script src="src/views.js"></script>
+  <script src="src/timerController.js"></script>
+  <script src="src/presetModal.js"></script>
+  <script src="src/recordController.js"></script>
+  <script src="src/swipeNavigation.js"></script>
+  <script src="src/tutorial.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>

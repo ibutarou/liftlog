@@ -69,18 +69,29 @@ test('HEAD /styles.css returns 200 with text/css and empty body', async () => {
 test('All /src/*.js scripts return 200 with application/javascript content type', async () => {
   const scripts = [
     '/src/constants.js',
+    '/src/icons.js',
     '/src/calculations.js',
     '/src/sampleData.js',
     '/src/storage.js',
     '/src/charts.js',
+    '/src/views.js',
+    '/src/timerController.js',
+    '/src/presetModal.js',
+    '/src/recordController.js',
+    '/src/swipeNavigation.js',
+    '/src/tutorial.js',
     '/src/app.js',
   ];
+
+  const htmlRes = await invokeHandler({ method: 'GET', url: '/' });
+  assert.equal(htmlRes.status, 200);
 
   for (const url of scripts) {
     const res = await invokeHandler({ method: 'GET', url });
     assert.equal(res.status, 200, `Expected 200 for ${url}`);
     assert.equal(res.headers['content-type'], 'application/javascript; charset=utf-8');
     assert.ok(res.body.length > 0);
+    assert.ok(htmlRes.body.includes(`<script src="${url.slice(1)}"></script>`), `index.html missing ${url}`);
   }
 });
 

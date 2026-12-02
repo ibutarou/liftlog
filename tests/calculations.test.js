@@ -8,6 +8,13 @@ const {
   calculateVolume,
   getExerciseHistoryWithPR,
   getPreviousRecord,
+  getPreviousSessionSets,
+  validateRealtimeSet,
+  buildWorkoutsFromRealtimeSets,
+  applyPreviousSessionField,
+  inheritFromPreviousSet,
+  stepSetFieldValue,
+  computeWeightSliderBounds,
   evaluateNewRecordPR,
   filterWorkoutsByPeriod,
   calculateBodyPartStats,
@@ -16,6 +23,11 @@ const {
   evaluateSwipeNavigation,
   computeSwipeDragState,
   computeTutorialPopoverPosition,
+  parseStrictPositiveInt,
+  validateWorkoutInput,
+  formatTimerSeconds,
+  computeTimerRemainingMs,
+  adjustTimerState,
 } = require('../src/calculations.js');
 const { createSampleWorkouts } = require('../src/sampleData.js');
 const { computeGrowthChartLayout } = require('../src/charts.js');
@@ -472,4 +484,264 @@ test('computeGrowthChartLayout adapts dimensions and margins for mobile vs deskt
   assert.equal(desktopLayout.H, 310);
   assert.equal(desktopLayout.margin.left, 58);
   assert.equal(desktopLayout.maxLabels, 6);
+});
+
+test('parseStrictPositiveInt strictly accepts positive integers and rejects decimals or invalid inputs', () => {
+  assert.equal(parseStrictPositiveInt('1'), 1);
+  assert.equal(parseStrictPositiveInt('10'), 10);
+  assert.equal(parseStrictPositiveInt(' 12 '), 12);
+  assert.equal(parseStrictPositiveInt(5), 5);
+
+  assert.equal(parseStrictPositiveInt('1.5'), null);
+  assert.equal(parseStrictPositiveInt('1.0'), null);
+  assert.equal(parseStrictPositiveInt(1.5), null);
+  assert.equal(parseStrictPositiveInt('0'), null);
+  assert.equal(parseStrictPositiveInt('-3'), null);
+  assert.equal(parseStrictPositiveInt('1e2'), null);
+  assert.equal(parseStrictPositiveInt(''), null);
+  assert.equal(parseStrictPositiveInt('abc'), null);
+});
+
+test('validateWorkoutInput rejects decimal reps/sets and accepts valid integer reps/sets with decimal weight', () => {
+  const decimalReps = validateWorkoutInput({
+    date: '2026-11-29',
+    exerciseName: 'ベンチプレス',
+    weightRaw: '60',
+    repsRaw: '1.5',
+    setsRaw: '3',
+  });
+  assert.equal(decimalReps.valid, false);
+  assert.equal(decimalReps.field, 'reps');
+  assert.equal(decimalReps.error, '回数は1以上の整数を入力してください。');
+
+  const decimalSets = validateWorkoutInput({
+    date: '2026-11-29',
+    exerciseName: 'ベンチプレス',
+    weightRaw: '60',
+    repsRaw: '10',
+    setsRaw: '2.5',
+  });
+  assert.equal(decimalSets.valid, false);
+  assert.equal(decimalSets.field, 'sets');
+  assert.equal(decimalSets.error, 'セット数は1以上の整数を入力してください。');
+
+  const validInput = validateWorkoutInput({
+    date: '2026-11-29',
+    exerciseName: 'ベンチプレス',
+    weightRaw: '62.5',
+    repsRaw: '10',
+    setsRaw: '3',
+  });
+  assert.equal(validInput.valid, true);
+  assert.deepEqual(validInput.value, {
+    date: '2026-11-29',
+    exerciseName: 'ベンチプレス',
+    weight: 62.5,
+    reps: 10,
+    sets: 3,
+  });
+});
+
+test('getPreviousSessionSets expands the latest session date sets in chronological order', () => {
+  const workouts = [
+    { id: '1', date: '2026-11-20', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 55, reps: 10, sets: 3, createdAt: 100 },
+    { id: '2', date: '2026-11-28', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 2, createdAt: 200 },
+    { id: '3', date: '2026-11-28', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 65, reps: 8, sets: 1, createdAt: 201 },
+  ];
+
+  const prev = getPreviousSessionSets(workouts, ' ベンチプレス ');
+  assert.equal(prev.date, '2026-11-28');
+  assert.equal(prev.bodyPart, 'chest');
+  assert.deepEqual(prev.sets, [
+    { weight: 60, reps: 10 },
+    { weight: 60, reps: 10 },
+    { weight: 65, reps: 8 },
+  ]);
+  assert.equal(getPreviousSessionSets(workouts, 'スクワット'), null);
+});
+
+test('validateRealtimeSet and buildWorkoutsFromRealtimeSets merge consecutive matching sets and reject invalid sets', () => {
+  assert.equal(validateRealtimeSet({ weightRaw: '60', repsRaw: '1.5' }).valid, false);
+  assert.equal(validateRealtimeSet({ weightRaw: '0', repsRaw: '10' }).valid, false);
+  assert.deepEqual(validateRealtimeSet({ weightRaw: '62.5', repsRaw: '8' }), {
+    valid: true,
+    weight: 62.5,
+    reps: 8,
+  });
+
+  const noneCompleted = buildWorkoutsFromRealtimeSets({
+    date: '2026-11-30',
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    sets: [{ weight: '60', reps: '10', completed: false }],
+  });
+  assert.equal(noneCompleted.valid, false);
+
+  const built = buildWorkoutsFromRealtimeSets({
+    date: '2026-11-30',
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    memo: 'リアルタイムテスト',
+    sets: [
+      { weight: '60', reps: '10', completed: true },
+      { weight: '60', reps: '10', completed: true },
+      { weight: '65', reps: '8', completed: true },
+      { weight: '70', reps: '5', completed: false },
+    ],
+  });
+  assert.equal(built.valid, true);
+  assert.equal(built.totalSets, 3);
+  assert.equal(built.totalVolume, 1720);
+  assert.equal(built.bestOneRM, 82.3);
+  assert.equal(built.records.length, 2);
+  assert.deepEqual(built.records[0], {
+    date: '2026-11-30',
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    weight: 60,
+    reps: 10,
+    sets: 2,
+    memo: 'リアルタイムテスト',
+  });
+  assert.deepEqual(built.records[1], {
+    date: '2026-11-30',
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    weight: 65,
+    reps: 8,
+    sets: 1,
+    memo: 'リアルタイムテスト',
+  });
+});
+
+test('Timer helpers compute background-safe remaining time and apply +/-15s adjustments cleanly', () => {
+  assert.equal(formatTimerSeconds(90), '01:30');
+  assert.equal(formatTimerSeconds(0), '00:00');
+  assert.equal(formatTimerSeconds(185), '03:05');
+
+  const nowMs = 1000000;
+  const running = { durationSec: 90, remainingMs: 90000, endTimestamp: nowMs + 60000, status: 'running' };
+  assert.equal(computeTimerRemainingMs(running, nowMs + 25000), 35000);
+  assert.equal(computeTimerRemainingMs(running, nowMs + 80000), 0);
+
+  const plusWhileRunning = adjustTimerState(running, 15, nowMs);
+  assert.equal(plusWhileRunning.endTimestamp, nowMs + 75000);
+
+  const minusWhilePaused = adjustTimerState({ durationSec: 90, remainingMs: 10000, status: 'paused' }, -15, nowMs);
+  assert.equal(minusWhilePaused.remainingMs, 5000);
+
+  const plusWhileIdle = adjustTimerState({ durationSec: 90, remainingMs: 90000, status: 'idle' }, 15, nowMs);
+  assert.equal(plusWhileIdle.durationSec, 105);
+  assert.equal(plusWhileIdle.remainingMs, 105000);
+});
+
+test('applyPreviousSessionField copies weight and reps independently and expands set count when needed', () => {
+  const prevSession = {
+    date: '2026-11-29',
+    bodyPart: 'chest',
+    sets: [
+      { weight: 60, reps: 10 },
+      { weight: 65, reps: 8 },
+      { weight: 70, reps: 6 },
+    ],
+  };
+
+  const initial = [
+    { weight: '', reps: '', completed: false },
+    { weight: '', reps: '', completed: false },
+  ];
+
+  // Copy weight only -> reps remain empty, expands to 3 sets
+  const weightsOnly = applyPreviousSessionField(initial, prevSession, 'weight');
+  assert.deepEqual(weightsOnly, [
+    { weight: '60', reps: '', completed: false },
+    { weight: '65', reps: '', completed: false },
+    { weight: '70', reps: '', completed: false },
+  ]);
+
+  // Copy reps only onto already-filled weights -> weights preserved
+  const withCustomWeights = [
+    { weight: '62.5', reps: '', completed: true },
+    { weight: '67.5', reps: '', completed: false },
+  ];
+  const repsCopied = applyPreviousSessionField(withCustomWeights, prevSession, 'reps');
+  assert.deepEqual(repsCopied, [
+    { weight: '62.5', reps: '10', completed: true },
+    { weight: '67.5', reps: '8', completed: false },
+    { weight: '', reps: '6', completed: false },
+  ]);
+});
+
+test('inheritFromPreviousSet carries over weight & reps into Set 2+ safely', () => {
+  const rows = [
+    { weight: '60', reps: '10', completed: true },
+    { weight: '', reps: '', completed: false },
+    { weight: '70', reps: '', completed: false },
+  ];
+
+  // Auto-inherit on completion (onlyIfEmpty: true) fills empty fields
+  const autoNext = inheritFromPreviousSet(rows, 1, { onlyIfEmpty: true });
+  assert.deepEqual(autoNext[1], { weight: '60', reps: '10', completed: false });
+
+  // onlyIfEmpty preserves non-empty weight while filling empty reps
+  const partialFill = inheritFromPreviousSet(autoNext, 2, { onlyIfEmpty: true });
+  assert.deepEqual(partialFill[2], { weight: '70', reps: '10', completed: false });
+
+  // Explicit overwrite (onlyIfEmpty: false) replaces both weight and reps from prev set
+  const overwrite = inheritFromPreviousSet(partialFill, 2, { onlyIfEmpty: false });
+  assert.deepEqual(overwrite[2], { weight: '60', reps: '10', completed: false });
+
+  // Set 0 stays unchanged
+  assert.deepEqual(inheritFromPreviousSet(rows, 0), rows);
+});
+
+test('stepSetFieldValue and computeWeightSliderBounds adjust weight/reps and scale slider bounds', () => {
+  assert.equal(stepSetFieldValue('', 'weight', 2.5), '2.5');
+  assert.equal(stepSetFieldValue('60', 'weight', 2.5), '62.5');
+  assert.equal(stepSetFieldValue('62.5', 'weight', -0.5), '62');
+  assert.equal(stepSetFieldValue('1', 'weight', -2.5), '0.5');
+
+  assert.equal(stepSetFieldValue('', 'reps', 1), '1');
+  assert.equal(stepSetFieldValue('10', 'reps', -1), '9');
+  assert.equal(stepSetFieldValue('1', 'reps', -1), '1');
+
+  assert.deepEqual(computeWeightSliderBounds('0'), { min: 0, max: 150, step: 2.5, value: 0 });
+  assert.deepEqual(computeWeightSliderBounds('60'), { min: 0, max: 150, step: 2.5, value: 60 });
+  assert.deepEqual(computeWeightSliderBounds('140'), { min: 0, max: 175, step: 2.5, value: 140 });
+  assert.deepEqual(computeWeightSliderBounds('200'), { min: 0, max: 225, step: 2.5, value: 200 });
+});
+
+test('Constants expose centralized app configuration and calculations guard against malformed inputs', () => {
+  const Constants = require('../src/constants.js');
+  const { parseLocalDate, sortWorkoutsChronological } = require('../src/calculations.js');
+
+  assert.deepEqual(Constants.TAB_ORDER, ['record', 'growth', 'balance', 'history']);
+  assert.equal(Constants.TIMER_CONFIG.defaultDurationSec, 90);
+  assert.equal(Constants.REALTIME_CONFIG.defaultSetCount, 3);
+  assert.equal(Constants.REALTIME_CONFIG.maxSets, 30);
+  assert.equal(Constants.SWIPE_CONFIG.minDistancePx, 42);
+  assert.equal(Constants.UI_TIMING.toastDurationMs, 3600);
+
+  // Impossible calendar dates must produce Invalid Date instead of rolling forward
+  assert.ok(Number.isNaN(parseLocalDate('2026-02-31').getTime()));
+  assert.ok(Number.isNaN(parseLocalDate('2026-13-01').getTime()));
+  assert.ok(!Number.isNaN(parseLocalDate('2026-02-28').getTime()));
+
+  // Null/malformed items in workouts list are ignored cleanly without crashing
+  const dirtyWorkouts = [
+    null,
+    undefined,
+    'bad',
+    { id: 'w1', date: '2026-11-30', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3, createdAt: 2 },
+    { id: 'w2', date: '2026-11-28', bodyPart: 'legs', exerciseName: 'スクワット', weight: 80, reps: 8, sets: 3, createdAt: 1 },
+  ];
+  const sorted = sortWorkoutsChronological(dirtyWorkouts);
+  assert.equal(sorted.length, 2);
+  assert.equal(sorted[0].id, 'w2');
+  assert.equal(sorted[1].id, 'w1');
+
+  const stats = calculateBodyPartStats(dirtyWorkouts, 'all');
+  assert.equal(stats.totalSets, 6);
+  const history = getExerciseHistoryWithPR(dirtyWorkouts, 'ベンチプレス');
+  assert.equal(history.totalSessions, 1);
 });
