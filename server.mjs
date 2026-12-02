@@ -88,6 +88,11 @@ const STATIC_ASSETS = {
     relPath: 'src/importModal.js',
     contentType: 'application/javascript; charset=utf-8',
   },
+  '/src/confirmModal.js': {
+    filePath: path.join(ROOT_DIR, 'src/confirmModal.js'),
+    relPath: 'src/confirmModal.js',
+    contentType: 'application/javascript; charset=utf-8',
+  },
   '/src/app.js': {
     filePath: path.join(ROOT_DIR, 'src/app.js'),
     relPath: 'src/app.js',

@@ -19,6 +19,8 @@
     onToggleAutoStart,
     onEditStarted,
     onDateChanged,
+    onWorkoutCompleted,
+    confirmAction,
   }) {
     const { BODY_PARTS, BODY_PART_MAP, REALTIME_CONFIG } = Constants;
     const {
@@ -28,6 +30,8 @@
       validateRealtimeSet,
       buildWorkoutsFromRealtimeSets,
       applyPreviousSessionField,
+      buildInitialRealtimeSets,
+      getNextSetInitialValues,
       inheritFromPreviousSet,
       stepSetFieldValue,
       formatSliderWeight,
@@ -46,6 +50,56 @@
         reps: '',
         completed: false,
       }));
+    }
+
+    function isSetsUntouched() {
+      return state.realtime.sets.every(
+        (row) => !row.completed && !String(row.weight ?? '').trim() && !String(row.reps ?? '').trim()
+      );
+    }
+
+    function isSetsAutoPrefillReplaceable() {
+      return (
+        Boolean(state.realtime.prefilledForExercise) &&
+        state.realtime.sets.every((row) => !row.completed && Boolean(row.isAutoPrefilled))
+      );
+    }
+
+    function applyAutoPrefillIfUntouched(exerciseName) {
+      if (state.editingId) return;
+      const trimmed = typeof exerciseName === 'string' ? exerciseName.trim() : '';
+      if (!trimmed) {
+        if (isSetsAutoPrefillReplaceable()) {
+          state.realtime.sets = createDefaultRealtimeSets();
+          state.realtime.prefilledForExercise = '';
+        }
+        return;
+      }
+
+      if (!isSetsUntouched() && !isSetsAutoPrefillReplaceable()) {
+        return;
+      }
+
+      const prevSession = getPreviousSessionSets(state.workouts, trimmed);
+      if (prevSession) {
+        state.realtime.sets = buildInitialRealtimeSets(prevSession, REALTIME_CONFIG.defaultSetCount).map(
+          (row) => ({
+            ...row,
+            isAutoPrefilled: true,
+          })
+        );
+        state.realtime.prefilledForExercise = normalizeExerciseName(trimmed);
+      } else if (isSetsAutoPrefillReplaceable()) {
+        state.realtime.sets = createDefaultRealtimeSets();
+        state.realtime.prefilledForExercise = '';
+      }
+    }
+
+    function clearAutoPrefillFlag(idx) {
+      state.realtime.prefilledForExercise = '';
+      if (typeof idx === 'number' && state.realtime.sets[idx]) {
+        state.realtime.sets[idx].isAutoPrefilled = false;
+      }
     }
 
     function persistRealtimeDraft() {
@@ -144,6 +198,13 @@
         <span>合計: <strong>${escapeHtml(formatNumber(completedVolume))} kg</strong></span>
         ${bestOneRM > 0 ? `<span class="rt-summary-sep" aria-hidden="true">·</span><span>1RM: <strong>${escapeHtml(formatNumber(bestOneRM))} kg</strong></span>` : ''}
       `;
+      if (els.realtimeSaveStatus) {
+        els.realtimeSaveStatus.innerHTML = `
+          <span>完了 <strong>${completedCount}/${state.realtime.sets.length}</strong></span>
+          <span aria-hidden="true">·</span>
+          <span>合計 <strong>${escapeHtml(formatNumber(completedVolume))}kg</strong></span>
+        `;
+      }
     }
 
     function renderAutoTimerSwitch() {
@@ -211,8 +272,8 @@
                 ? `<button type="button" class="rt-inherit-prev-btn" data-copy-prev-row="${idx}" ${hasPrevRowValues ? '' : 'disabled'} title="1つ前のセットから重量と回数を引き継ぐ">↑ 前セット</button>`
                 : '';
 
-            const weightPlaceholder = prevSet ? formatNumber(prevSet.weight) : '60';
-            const repsPlaceholder = prevSet ? String(prevSet.reps) : '10';
+            const weightPlaceholder = '—';
+            const repsPlaceholder = '—';
             const sliderBounds = computeWeightSliderBounds(row.weight);
             const isSliderOpen = state.realtime.activeWeightIdx === idx;
             const sliderValText = `${escapeHtml(formatSliderWeight(row.weight))} kg`;
@@ -220,6 +281,8 @@
               String(row.weight ?? '').trim() !== '' &&
               Number.isFinite(Number(row.weight)) &&
               Number(row.weight) === 0;
+            const hasWeightValue = String(row.weight ?? '').trim() !== '';
+            const hasRepsValue = String(row.reps ?? '').trim() !== '';
 
             return `
               <div class="rt-set-row${row.completed ? ' is-completed' : ''}${isSliderOpen ? ' is-weight-open' : ''}" data-set-idx="${idx}">
@@ -244,7 +307,7 @@
                       inputmode="decimal"
                       step="0.5"
                       min="0"
-                      class="rt-stepper-input rt-weight-input"
+                      class="rt-stepper-input rt-weight-input${hasWeightValue ? ' has-value' : ''}"
                       data-rt-field="weight"
                       data-set-idx="${idx}"
                       value="${escapeHtml(row.weight)}"
@@ -278,7 +341,7 @@
                       pattern="[0-9]*"
                       step="1"
                       min="1"
-                      class="rt-stepper-input rt-reps-input"
+                      class="rt-stepper-input rt-reps-input${hasRepsValue ? ' has-value' : ''}"
                       data-rt-field="reps"
                       data-set-idx="${idx}"
                       value="${escapeHtml(row.reps)}"
@@ -303,9 +366,11 @@
                     aria-pressed="${row.completed}"
                     aria-label="${idx + 1}セット目を${row.completed ? '未完了に戻す' : '完了にする'}"
                   >${UI_ICONS.check}</button>
+                </div>
+                <div class="rt-remove-cell">
                   ${
                     canRemove
-                      ? `<button type="button" class="rt-remove-btn" data-remove-set-idx="${idx}" aria-label="${idx + 1}セット目を削除">×</button>`
+                      ? `<button type="button" class="rt-remove-btn" data-remove-set-idx="${idx}" aria-label="${idx + 1}セット目を削除" title="このセットを削除">×</button>`
                       : ''
                   }
                 </div>
@@ -362,6 +427,7 @@
           memo: restored.memo,
           sets: restored.sets,
           activeWeightIdx: null,
+          prefilledForExercise: '',
         };
         if (els.realtimeMemo) els.realtimeMemo.value = restored.memo || '';
       } else {
@@ -370,9 +436,11 @@
           memo: '',
           sets: createDefaultRealtimeSets(),
           activeWeightIdx: null,
+          prefilledForExercise: '',
         };
         if (els.realtimeMemo) els.realtimeMemo.value = '';
       }
+      applyAutoPrefillIfUntouched(els.inputExercise ? els.inputExercise.value : '');
       renderRealtimeMode();
     }
 
@@ -411,6 +479,12 @@
       if (!els.realtimeSetsList) return;
       const row = state.realtime.sets[idx];
       if (!row) return;
+      const weightInput = els.realtimeSetsList.querySelector(
+        `[data-rt-field="weight"][data-set-idx="${idx}"]`
+      );
+      if (weightInput && weightInput.value !== '' && row.weight !== weightInput.value) {
+        row.weight = weightInput.value;
+      }
       const preserveBounds = Boolean(options && options.preserveBounds);
       const sliderEl = els.realtimeSetsList.querySelector(`[data-weight-slider="${idx}"]`);
       const valEl = els.realtimeSetsList.querySelector(`[data-slider-val="${idx}"]`);
@@ -419,6 +493,7 @@
       if (!preserveBounds) {
         const bounds = computeWeightSliderBounds(row.weight);
         if (sliderEl) {
+          sliderEl.step = String(bounds.step);
           sliderEl.max = String(bounds.max);
           sliderEl.value = String(bounds.value);
         }
@@ -486,29 +561,21 @@
         els.inputExercise.value = name;
         if (els.realtimeError) els.realtimeError.hidden = true;
 
-        const prevSession = getPreviousSessionSets(state.workouts, name);
-        const allUntouched = state.realtime.sets.every(
-          (row) => !row.completed && !String(row.weight || '').trim() && !String(row.reps || '').trim()
-        );
-        if (prevSession && allUntouched && !state.editingId) {
-          const targetLen = Math.max(REALTIME_CONFIG.defaultSetCount, prevSession.sets.length);
-          state.realtime.sets = Array.from({ length: targetLen }, () => ({
-            weight: '',
-            reps: '',
-            completed: false,
-          }));
-        }
+        applyAutoPrefillIfUntouched(name);
         persistRealtimeDraft();
         renderExerciseSuggestions();
         renderRealtimeMode();
       });
 
-      els.inputExercise.addEventListener('input', () => {
+      const handleExerciseInputChange = () => {
         if (els.realtimeError) els.realtimeError.hidden = true;
+        applyAutoPrefillIfUntouched(els.inputExercise.value);
         persistRealtimeDraft();
         renderExerciseSuggestions();
         renderRealtimeMode();
-      });
+      };
+      els.inputExercise.addEventListener('input', handleExerciseInputChange);
+      els.inputExercise.addEventListener('change', handleExerciseInputChange);
 
       if (els.realtimePrevBar) {
         els.realtimePrevBar.addEventListener('click', (ev) => {
@@ -521,6 +588,7 @@
 
           const field = weightBtn ? 'weight' : 'reps';
           state.realtime.sets = applyPreviousSessionField(state.realtime.sets, prevSession, field);
+          state.realtime.prefilledForExercise = '';
           if (els.realtimeError) els.realtimeError.hidden = true;
           persistRealtimeDraft();
           renderRealtimeMode();
@@ -535,6 +603,36 @@
       }
 
       if (els.realtimeSetsList) {
+        let sliderPointerState = null;
+        const clearSliderPointer = () => {
+          sliderPointerState = null;
+        };
+        window.addEventListener('pointerup', clearSliderPointer);
+        window.addEventListener('pointercancel', clearSliderPointer);
+
+        els.realtimeSetsList.addEventListener('pointerdown', (ev) => {
+          const slider = ev.target.closest('[data-weight-slider]');
+          if (!slider) {
+            sliderPointerState = null;
+            return;
+          }
+          const idx = Number(slider.dataset.weightSlider);
+          const row = state.realtime.sets[idx];
+          sliderPointerState = {
+            idx,
+            startWeight: row ? row.weight : '',
+            startX: Number(ev.clientX) || 0,
+            moved: false,
+          };
+        });
+
+        els.realtimeSetsList.addEventListener('pointermove', (ev) => {
+          if (!sliderPointerState) return;
+          if (Math.abs((Number(ev.clientX) || 0) - sliderPointerState.startX) >= 4) {
+            sliderPointerState.moved = true;
+          }
+        });
+
         els.realtimeSetsList.addEventListener('keydown', (ev) => {
           if (ev.target.classList && ev.target.classList.contains('rt-reps-input')) {
             if (['.', ',', 'e', 'E', '+', '-'].includes(ev.key)) {
@@ -557,12 +655,35 @@
           if (slider) {
             const idx = Number(slider.dataset.weightSlider);
             if (!state.realtime.sets[idx]) return;
+            const startNum =
+              sliderPointerState && sliderPointerState.idx === idx
+                ? Number(sliderPointerState.startWeight)
+                : NaN;
+            // Guard against accidental single-tap jump to 0kg when slider already holds > 0kg
+            if (
+              Number(slider.value) === 0 &&
+              Number.isFinite(startNum) &&
+              startNum > 0 &&
+              sliderPointerState &&
+              sliderPointerState.idx === idx &&
+              !sliderPointerState.moved
+            ) {
+              const restoreBounds = computeWeightSliderBounds(sliderPointerState.startWeight);
+              slider.step = String(restoreBounds.step);
+              slider.max = String(restoreBounds.max);
+              slider.value = String(restoreBounds.value);
+              return;
+            }
             const formatted = formatSliderWeight(slider.value);
             state.realtime.sets[idx].weight = formatted;
+            clearAutoPrefillFlag(idx);
             const weightInput = els.realtimeSetsList.querySelector(
               `[data-rt-field="weight"][data-set-idx="${idx}"]`
             );
-            if (weightInput) weightInput.value = formatted;
+            if (weightInput) {
+              weightInput.value = formatted;
+              weightInput.classList.toggle('has-value', formatted !== '');
+            }
             if (els.realtimeError) els.realtimeError.hidden = true;
             syncWeightSliderDom(idx, { preserveBounds: true });
             syncNextInheritButtonState(idx);
@@ -577,6 +698,8 @@
           const field = input.dataset.rtField;
           if (!state.realtime.sets[idx] || (field !== 'weight' && field !== 'reps')) return;
           state.realtime.sets[idx][field] = input.value;
+          clearAutoPrefillFlag(idx);
+          input.classList.toggle('has-value', String(input.value || '').trim() !== '');
           if (els.realtimeError) els.realtimeError.hidden = true;
 
           if (field === 'weight') {
@@ -594,7 +717,7 @@
           syncWeightSliderDom(idx, { preserveBounds: false });
         });
 
-        els.realtimeSetsList.addEventListener('click', (ev) => {
+        els.realtimeSetsList.addEventListener('click', async (ev) => {
           if (ev.target.closest('.rt-weight-input')) {
             const idx = Number(ev.target.dataset.setIdx);
             setActiveWeightSlider(idx);
@@ -613,10 +736,14 @@
             const row = state.realtime.sets[idx];
             if (!row) return;
             row.weight = '0.0';
+            clearAutoPrefillFlag(idx);
             const inputEl = els.realtimeSetsList.querySelector(
               `[data-rt-field="weight"][data-set-idx="${idx}"]`
             );
-            if (inputEl) inputEl.value = '0.0';
+            if (inputEl) {
+              inputEl.value = '0.0';
+              inputEl.classList.add('has-value');
+            }
             if (els.realtimeError) els.realtimeError.hidden = true;
             syncWeightSliderDom(idx);
             syncNextInheritButtonState(idx);
@@ -635,10 +762,14 @@
 
             const nextVal = stepSetFieldValue(row[field], field, delta);
             row[field] = nextVal;
+            clearAutoPrefillFlag(idx);
             const inputEl = els.realtimeSetsList.querySelector(
               `[data-rt-field="${field}"][data-set-idx="${idx}"]`
             );
-            if (inputEl) inputEl.value = nextVal;
+            if (inputEl) {
+              inputEl.value = nextVal;
+              inputEl.classList.add('has-value');
+            }
             if (els.realtimeError) els.realtimeError.hidden = true;
 
             if (field === 'weight') {
@@ -656,6 +787,7 @@
             const prevSession = getPreviousSessionSets(state.workouts, els.inputExercise.value.trim());
             if (prevSession && prevSession.sets[idx] && state.realtime.sets[idx]) {
               state.realtime.sets[idx].weight = String(prevSession.sets[idx].weight);
+              clearAutoPrefillFlag(idx);
               if (els.realtimeError) els.realtimeError.hidden = true;
               persistRealtimeDraft();
               renderRealtimeMode();
@@ -669,6 +801,7 @@
             const prevSession = getPreviousSessionSets(state.workouts, els.inputExercise.value.trim());
             if (prevSession && prevSession.sets[idx] && state.realtime.sets[idx]) {
               state.realtime.sets[idx].reps = String(prevSession.sets[idx].reps);
+              clearAutoPrefillFlag(idx);
               if (els.realtimeError) els.realtimeError.hidden = true;
               persistRealtimeDraft();
               renderRealtimeMode();
@@ -680,6 +813,7 @@
           if (inheritPrevBtn) {
             const idx = Number(inheritPrevBtn.dataset.copyPrevRow);
             state.realtime.sets = inheritFromPreviousSet(state.realtime.sets, idx, { onlyIfEmpty: false });
+            clearAutoPrefillFlag(idx);
             if (els.realtimeError) els.realtimeError.hidden = true;
             persistRealtimeDraft();
             renderRealtimeMode();
@@ -690,11 +824,35 @@
           if (removeBtn) {
             const idx = Number(removeBtn.dataset.removeSetIdx);
             if (state.realtime.sets.length > 1 && idx >= 0 && idx < state.realtime.sets.length) {
+              const targetRow = state.realtime.sets[idx];
+              if (targetRow && targetRow.completed && typeof confirmAction === 'function') {
+                const ok = await confirmAction({
+                  title: '完了済みセットを削除',
+                  message: `${idx + 1}セット目は完了済みです。削除しますか？`,
+                  confirmLabel: '削除する',
+                  isDanger: true,
+                });
+                if (!ok) return;
+              }
+              const snapshot = { ...targetRow };
               state.realtime.sets.splice(idx, 1);
+              state.realtime.prefilledForExercise = '';
               state.realtime.activeWeightIdx = null;
               if (els.realtimeError) els.realtimeError.hidden = true;
               persistRealtimeDraft();
               renderRealtimeMode();
+              showToast(`${idx + 1}セット目を削除しました`, false, {
+                actionLabel: '元に戻す',
+                durationMs: 5500,
+                onAction: () => {
+                  if (state.realtime.sets.length >= REALTIME_CONFIG.maxSets) return;
+                  const insertAt = Math.min(idx, state.realtime.sets.length);
+                  state.realtime.sets.splice(insertAt, 0, snapshot);
+                  state.realtime.prefilledForExercise = '';
+                  persistRealtimeDraft();
+                  renderRealtimeMode();
+                },
+              });
             }
             return;
           }
@@ -731,6 +889,7 @@
             row.weight = String(check.weight);
             row.reps = String(check.reps);
             row.completed = true;
+            clearAutoPrefillFlag(idx);
             if (state.realtime.activeWeightIdx === idx) {
               state.realtime.activeWeightIdx = null;
             }
@@ -768,15 +927,10 @@
             showToast(`1種目あたり最大${REALTIME_CONFIG.maxSets}セットまで追加できます`, false);
             return;
           }
-          const prevRow = state.realtime.sets[state.realtime.sets.length - 1];
           const prevSession = getPreviousSessionSets(state.workouts, els.inputExercise.value.trim());
-          const nextIdx = state.realtime.sets.length;
-          const refPrev = prevSession && prevSession.sets[nextIdx] ? prevSession.sets[nextIdx] : null;
-          state.realtime.sets.push({
-            weight: prevRow && prevRow.weight ? String(prevRow.weight) : refPrev ? String(refPrev.weight) : '',
-            reps: prevRow && prevRow.reps ? String(prevRow.reps) : refPrev ? String(refPrev.reps) : '',
-            completed: false,
-          });
+          const nextRow = getNextSetInitialValues(state.realtime.sets, prevSession);
+          state.realtime.sets.push(nextRow);
+          state.realtime.prefilledForExercise = '';
           persistRealtimeDraft();
           renderRealtimeMode();
         });
@@ -824,6 +978,9 @@
             const saveError = Storage.getLastStorageError();
             if (!saveError) {
               resetFormToCreateMode(true);
+              if (typeof onWorkoutCompleted === 'function') {
+                onWorkoutCompleted();
+              }
               showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
             }
             onWorkoutSaved();
@@ -843,8 +1000,13 @@
               memo: '',
               sets: createDefaultRealtimeSets(),
               activeWeightIdx: null,
+              prefilledForExercise: '',
             };
+            applyAutoPrefillIfUntouched(els.inputExercise ? els.inputExercise.value : '');
             if (els.realtimeMemo) els.realtimeMemo.value = '';
+            if (typeof onWorkoutCompleted === 'function') {
+              onWorkoutCompleted();
+            }
 
             if (prCheck.isOneRMPR || prCheck.isVolumePR) {
               const msg = prCheck.isOneRMPR
@@ -870,6 +1032,7 @@
 
     return {
       createDefaultRealtimeSets,
+      applyAutoPrefillIfUntouched,
       renderBodyPartPills,
       renderExerciseSuggestions,
       renderAutoTimerSwitch,

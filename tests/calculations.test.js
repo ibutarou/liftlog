@@ -13,6 +13,8 @@ const {
   validateRealtimeSet,
   buildWorkoutsFromRealtimeSets,
   applyPreviousSessionField,
+  buildInitialRealtimeSets,
+  getNextSetInitialValues,
   inheritFromPreviousSet,
   stepSetFieldValue,
   formatSliderWeight,
@@ -890,4 +892,90 @@ test('getExerciseHistoryWithPR and evaluateSessionPR aggregate same-day multi-we
   assert.equal(prCheck.isVolumePR, true);
   assert.equal(prCheck.volume, 1900);
   assert.equal(prCheck.volumeDelta, 100);
+});
+
+test('buildInitialRealtimeSets pre-fills previous session values and expands/inherits consistently', () => {
+  const emptyRows = buildInitialRealtimeSets(null, 3);
+  assert.equal(emptyRows.length, 3);
+  assert.deepEqual(emptyRows[0], { weight: '', reps: '', completed: false });
+
+  // Prev session has 4 sets with varying weights/reps
+  const prev4 = {
+    date: '2026-12-01',
+    sets: [
+      { weight: 60, reps: 10 },
+      { weight: 65, reps: 10 },
+      { weight: 65, reps: 8 },
+      { weight: 70, reps: 12 },
+    ],
+  };
+  const prefilled4 = buildInitialRealtimeSets(prev4, 3);
+  assert.equal(prefilled4.length, 4);
+  assert.deepEqual(prefilled4[1], { weight: '65', reps: '10', completed: false });
+  assert.deepEqual(prefilled4[3], { weight: '70', reps: '12', completed: false });
+
+  // Prev session has 2 sets -> defaultCount 3 inherits set 2 into set 3
+  const prev2 = {
+    date: '2026-12-01',
+    sets: [
+      { weight: 50, reps: 12 },
+      { weight: 55, reps: 10 },
+    ],
+  };
+  const prefilled2 = buildInitialRealtimeSets(prev2, 3);
+  assert.equal(prefilled2.length, 3);
+  assert.deepEqual(prefilled2[2], { weight: '55', reps: '10', completed: false });
+});
+
+test('getNextSetInitialValues matches same-index prev set or falls back to preceding current row', () => {
+  const prevSession = {
+    date: '2026-12-01',
+    sets: [
+      { weight: 60, reps: 10 },
+      { weight: 65, reps: 10 },
+      { weight: 65, reps: 9 },
+      { weight: 70, reps: 12 },
+    ],
+  };
+  const current3 = [
+    { weight: '60', reps: '10', completed: true },
+    { weight: '65', reps: '10', completed: true },
+    { weight: '67.5', reps: '8', completed: true },
+  ];
+
+  // Appending 4th set -> matches 4th set of prevSession (70kg / 12reps)
+  assert.deepEqual(getNextSetInitialValues(current3, prevSession), {
+    weight: '70',
+    reps: '12',
+    completed: false,
+  });
+
+  // Appending 5th set -> no 5th set in prevSession, falls back to 4th current row
+  const current4 = [...current3, { weight: '70', reps: '12', completed: false }];
+  assert.deepEqual(getNextSetInitialValues(current4, prevSession), {
+    weight: '70',
+    reps: '12',
+    completed: false,
+  });
+
+  // No prevSession and empty current -> returns blank
+  assert.deepEqual(getNextSetInitialValues([{ weight: '', reps: '', completed: false }], null), {
+    weight: '',
+    reps: '',
+    completed: false,
+  });
+});
+
+test('computeWeightSliderBounds preserves exact current weight including non-2.5 multiples', () => {
+  const exact65 = computeWeightSliderBounds('65');
+  assert.equal(exact65.value, 65);
+  assert.equal(exact65.step, 2.5);
+
+  const nonMultiple62 = computeWeightSliderBounds('62');
+  assert.equal(nonMultiple62.value, 62);
+  assert.equal(nonMultiple62.step, 0.5);
+
+  const half61_5 = computeWeightSliderBounds('61.5');
+  assert.equal(half61_5.value, 61.5);
+  assert.equal(half61_5.step, 0.5);
 });

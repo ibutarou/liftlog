@@ -81,6 +81,7 @@ test('All /src/*.js scripts return 200 with application/javascript content type'
     '/src/swipeNavigation.js',
     '/src/tutorial.js',
     '/src/importModal.js',
+    '/src/confirmModal.js',
     '/src/app.js',
   ];
 

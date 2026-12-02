@@ -1078,6 +1078,79 @@
   }
 
   /**
+   * Builds initial realtime set rows pre-filled with real values from the previous session
+   * (or inheriting the preceding set when the previous session had fewer sets).
+   */
+  function buildInitialRealtimeSets(prevSession, defaultCount = 3) {
+    const count = Math.max(1, Math.round(Number(defaultCount) || 3));
+    if (!prevSession || !Array.isArray(prevSession.sets) || prevSession.sets.length === 0) {
+      return Array.from({ length: count }, () => ({
+        weight: '',
+        reps: '',
+        completed: false,
+      }));
+    }
+
+    const targetLen = Math.max(count, prevSession.sets.length);
+    const rows = [];
+    for (let i = 0; i < targetLen; i += 1) {
+      const refSet = prevSession.sets[i];
+      if (refSet) {
+        rows.push({
+          weight: String(refSet.weight),
+          reps: String(refSet.reps),
+          completed: false,
+        });
+      } else if (rows.length > 0) {
+        rows.push({
+          weight: rows[rows.length - 1].weight,
+          reps: rows[rows.length - 1].reps,
+          completed: false,
+        });
+      } else {
+        rows.push({ weight: '', reps: '', completed: false });
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * Computes initial values when appending a new set row, matching same-index previous set first,
+   * then falling back to the immediately preceding row.
+   */
+  function getNextSetInitialValues(currentSets, prevSession) {
+    const list = Array.isArray(currentSets) ? currentSets : [];
+    const nextIdx = list.length;
+    const prevRef =
+      prevSession && Array.isArray(prevSession.sets) && prevSession.sets[nextIdx]
+        ? prevSession.sets[nextIdx]
+        : null;
+
+    if (prevRef) {
+      return {
+        weight: String(prevRef.weight),
+        reps: String(prevRef.reps),
+        completed: false,
+      };
+    }
+
+    if (nextIdx > 0) {
+      const prevRow = list[nextIdx - 1];
+      const w = prevRow && prevRow.weight !== undefined && prevRow.weight !== null ? String(prevRow.weight).trim() : '';
+      const r = prevRow && prevRow.reps !== undefined && prevRow.reps !== null ? String(prevRow.reps).trim() : '';
+      if (w !== '' || r !== '') {
+        return {
+          weight: w,
+          reps: r,
+          completed: false,
+        };
+      }
+    }
+
+    return { weight: '', reps: '', completed: false };
+  }
+
+  /**
    * Inherits weight and reps from the immediately preceding set (idx - 1 -> idx).
    */
   function inheritFromPreviousSet(sets, targetIdx, { onlyIfEmpty = false } = {}) {
@@ -1159,10 +1232,11 @@
     const num = Number(currentWeight);
     const val = Number.isFinite(num) && num > 0 ? num : 0;
     const max = Math.max(150, Math.ceil((val + 25) / 25) * 25);
+    const step = val > 0 && Math.abs(val / 2.5 - Math.round(val / 2.5)) > 1e-6 ? 0.5 : 2.5;
     return {
       min: 0,
       max,
-      step: 2.5,
+      step,
       value: Math.min(max, Math.max(0, val)),
     };
   }
@@ -1244,6 +1318,8 @@
     validateRealtimeSet,
     buildWorkoutsFromRealtimeSets,
     applyPreviousSessionField,
+    buildInitialRealtimeSets,
+    getNextSetInitialValues,
     inheritFromPreviousSet,
     stepSetFieldValue,
     formatSliderWeight,
