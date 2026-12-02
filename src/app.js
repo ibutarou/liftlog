@@ -14,6 +14,7 @@
     SwipeNavigation,
     Tutorial,
     ImportModal,
+    ConfirmModal,
   } = root.LiftLog;
 
   const { BODY_PART_MAP, UI_TIMING } = Constants;
@@ -50,6 +51,8 @@
     realtimeSetsList: document.getElementById('realtimeSetsList'),
     addRealtimeSetBtn: document.getElementById('addRealtimeSetBtn'),
     realtimeMemo: document.getElementById('realtimeMemo'),
+    realtimeSaveBar: document.getElementById('realtimeSaveBar'),
+    realtimeSaveStatus: document.getElementById('realtimeSaveStatus'),
     realtimeError: document.getElementById('realtimeError'),
     finishRealtimeBtn: document.getElementById('finishRealtimeBtn'),
     timerFlashOverlay: document.getElementById('timerFlashOverlay'),
@@ -113,6 +116,15 @@
     importModalFileName: document.getElementById('importModalFileName'),
     importModalSummary: document.getElementById('importModalSummary'),
     importModalWarnings: document.getElementById('importModalWarnings'),
+    importSettingsSection: document.getElementById('importSettingsSection'),
+    importSettingsCheckbox: document.getElementById('importSettingsCheckbox'),
+    importSettingsLabel: document.getElementById('importSettingsLabel'),
+    confirmActionModal: document.getElementById('confirmActionModal'),
+    closeConfirmModalBtn: document.getElementById('closeConfirmModalBtn'),
+    cancelConfirmModalBtn: document.getElementById('cancelConfirmModalBtn'),
+    okConfirmModalBtn: document.getElementById('okConfirmModalBtn'),
+    confirmModalTitle: document.getElementById('confirmModalTitle'),
+    confirmModalMessage: document.getElementById('confirmModalMessage'),
     exportJsonBtn: document.getElementById('exportJsonBtn'),
     clearAllBtn: document.getElementById('clearAllBtn'),
     calPrevMonthBtn: document.getElementById('calPrevMonthBtn'),
@@ -165,6 +177,7 @@
       memo: savedRealtimeDraft ? savedRealtimeDraft.memo : '',
       sets: savedRealtimeDraft ? savedRealtimeDraft.sets : null,
       activeWeightIdx: null,
+      prefilledForExercise: '',
     },
     timer: {
       durationSec: savedTimerPrefs.durationSec,
@@ -197,7 +210,7 @@
     }
   }
 
-  function showToast(message, variant) {
+  function showToast(message, variant, options) {
     const isPR = variant === true || variant === 'pr';
     const isError = variant === 'error';
     const toast = document.createElement('div');
@@ -212,10 +225,28 @@
     const textSpan = document.createElement('span');
     textSpan.textContent = message;
     toast.appendChild(textSpan);
+
+    const hasAction = Boolean(options && options.actionLabel && typeof options.onAction === 'function');
+    const durationMs = (options && options.durationMs) || UI_TIMING.toastDurationMs;
+    let dismissTimer = null;
+
+    if (hasAction) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'toast-action-btn';
+      actionBtn.textContent = options.actionLabel;
+      actionBtn.addEventListener('click', () => {
+        if (dismissTimer) clearTimeout(dismissTimer);
+        toast.remove();
+        options.onAction();
+      });
+      toast.appendChild(actionBtn);
+    }
+
     els.toastContainer.appendChild(toast);
-    setTimeout(() => {
+    dismissTimer = setTimeout(() => {
       toast.remove();
-    }, UI_TIMING.toastDurationMs);
+    }, durationMs);
   }
 
   function updateSampleBadge() {
@@ -241,6 +272,10 @@
     showToast,
   });
 
+  const confirmModal = ConfirmModal.createConfirmModal({
+    els,
+  });
+
   const recordController = RecordController.createRecordController({
     state,
     els,
@@ -251,8 +286,10 @@
     Icons,
     showToast,
     onWorkoutSaved: () => refreshAllViews(),
+    onWorkoutCompleted: () => timerController.close(),
     onTimerAutoStart: () => timerController.start(state.timer.durationSec),
     onToggleAutoStart: () => timerController.toggleAutoStart(),
+    confirmAction: (options) => confirmModal.open(options),
     onEditStarted: () => {
       setActiveTab('record');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -275,17 +312,33 @@
     onPresetsChanged: () => recordController.renderExerciseSuggestions(),
   });
 
+  let lastErrorToastAt = 0;
+  let lastErrorToastMsg = '';
+  Storage.onStorageError((errInfo) => {
+    const nowTs = Date.now();
+    if (errInfo.message === lastErrorToastMsg && nowTs - lastErrorToastAt < 3000) {
+      return;
+    }
+    lastErrorToastAt = nowTs;
+    lastErrorToastMsg = errInfo.message;
+    showToast(errInfo.message, 'error');
+  });
+
   const importModal = ImportModal.createImportModal({
     state,
     els,
     Storage,
     Charts,
     showToast,
-    onImported: () => {
+    onImported: (_result, _parsed, meta) => {
       if (state.editingId && !state.workouts.some((w) => w.id === state.editingId)) {
         recordController.resetFormToCreateMode(false);
       }
       state.historySelectedDate = null;
+      if (meta && meta.settingsApplied) {
+        timerController.render();
+        recordController.renderAutoTimerSwitch();
+      }
       refreshAllViews();
     },
   });
@@ -325,6 +378,7 @@
     });
 
     updateTabNavActive(tab);
+    document.body.classList.toggle('is-record-tab', tab === 'record');
     if (!skipRender) {
       renderTabContent(tab);
     }
@@ -504,7 +558,7 @@
       views.renderHistoryView();
     });
 
-    els.historyList.addEventListener('click', (ev) => {
+    els.historyList.addEventListener('click', async (ev) => {
       const addDateBtn = ev.target.closest('[data-add-for-date]');
       if (addDateBtn) {
         const targetDate = addDateBtn.dataset.addForDate;
@@ -523,7 +577,13 @@
       const delBtn = ev.target.closest('[data-delete-id]');
       if (delBtn) {
         const id = delBtn.dataset.deleteId;
-        const ok = window.confirm('このトレーニング記録を削除しますか？');
+        const ok = await confirmModal.open({
+          title: '記録を削除',
+          message: 'このトレーニング記録を削除しますか？\n削除した記録は元に戻せません。',
+          confirmLabel: '削除する',
+          cancelLabel: 'キャンセル',
+          isDanger: true,
+        });
         if (!ok) return;
         state.workouts = Storage.deleteWorkout(state.workouts, id);
         if (state.editingId === id) {
@@ -543,7 +603,14 @@
     }
 
     els.exportJsonBtn.addEventListener('click', () => {
-      const json = Storage.exportWorkoutsJson(state.workouts);
+      const json = Storage.exportWorkoutsJson(state.workouts, {
+        presets: state.exercisePresets,
+        timerPrefs: {
+          durationSec: state.timer.durationSec,
+          muted: state.timer.muted,
+          autoStart: state.timer.autoStart,
+        },
+      });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -554,9 +621,15 @@
       showToast('JSONファイルを書き出しました', false);
     });
 
-    els.clearAllBtn.addEventListener('click', () => {
+    els.clearAllBtn.addEventListener('click', async () => {
       if (state.workouts.length === 0) return;
-      const ok = window.confirm('保存されている全ての記録を削除しますか？（元に戻せません）');
+      const ok = await confirmModal.open({
+        title: '全データを削除',
+        message: '保存されている全ての記録を削除しますか？（元に戻せません）',
+        confirmLabel: 'すべて削除',
+        cancelLabel: 'キャンセル',
+        isDanger: true,
+      });
       if (!ok) return;
       const today = new Date();
       state.workouts = Storage.clearWorkouts();
@@ -573,9 +646,11 @@
 
   function init() {
     applyTheme(state.theme);
+    document.body.classList.toggle('is-record-tab', state.activeTab === 'record');
     els.inputDate.value = formatLocalDate(new Date());
     if (state.realtime.exerciseName) {
       els.inputExercise.value = state.realtime.exerciseName;
+      recordController.applyAutoPrefillIfUntouched(state.realtime.exerciseName);
     }
     if (els.realtimeMemo && state.realtime.memo) {
       els.realtimeMemo.value = state.realtime.memo;
@@ -585,6 +660,7 @@
     timerController.render();
     presetModal.bindEvents();
     importModal.bindEvents();
+    confirmModal.bindEvents();
     recordController.bindEvents();
     timerController.bindEvents();
     bindEvents();

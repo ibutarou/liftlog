@@ -246,9 +246,14 @@
     function showTooltip(pt) {
       const e = pt.entry;
       const prTag = pt.isPR ? '<span class="tooltip-pr">★ 自己ベスト更新</span>' : '';
+      const formatWeightLabel = (w) => (Number(w) === 0 ? '自重' : `${formatNumber(w)}kg`);
+      const specText =
+        e.isMultiWeight && Array.isArray(e.setDetails) && e.setDetails.length > 0
+          ? `${e.setDetails.map((s) => `${formatWeightLabel(s.weight)}×${s.reps}×${s.sets}`).join(' / ')}（計${e.sets}セット）`
+          : `${formatWeightLabel(e.weight)} × ${e.reps}回 × ${e.sets}セット`;
       tooltip.innerHTML = `
         <div class="tooltip-date">${escapeHtml(e.date)} ${prTag}</div>
-        <div class="tooltip-spec">${escapeHtml(formatNumber(e.weight))}kg × ${escapeHtml(e.reps)}回 × ${escapeHtml(e.sets)}セット</div>
+        <div class="tooltip-spec">${escapeHtml(specText)}</div>
         <div class="tooltip-metrics">
           <span>推定1RM: <strong>${escapeHtml(formatNumber(e.oneRM))}kg</strong></span>
           <span>総ボリューム: <strong>${escapeHtml(formatNumber(e.volume))}kg</strong></span>

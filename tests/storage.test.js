@@ -346,3 +346,126 @@ test('applyImportedWorkouts supports merge, duplicate skipping, replace, and per
   assert.equal(finalWorkouts[0].id, 'w_replaced');
   assert.equal(ReloadedAfterReplace.isUsingSampleData(), false);
 });
+
+test('migrateStorageIfNeeded upgrades legacy v1 storage non-destructively and idempotently', () => {
+  const { CURRENT_SCHEMA_VERSION } = require('../src/constants.js');
+  const legacyWorkouts = [
+    {
+      id: 'legacy_1',
+      date: '2026-11-01',
+      bodyPart: 'back',
+      exerciseName: ' 懸垂（チンニング） ',
+      weight: 0,
+      reps: 10,
+      sets: 3,
+      memo: '',
+      createdAt: 500,
+    },
+  ];
+  const mock = createMockStorage({
+    [STORAGE_KEYS.workouts]: JSON.stringify(legacyWorkouts),
+    // Legacy v1 meta without schemaVersion
+    [STORAGE_KEYS.meta]: JSON.stringify({ initialized: true, isSample: false, tutorialCompleted: true }),
+    [STORAGE_KEYS.presets]: JSON.stringify({ chest: ['  ベンチプレス ', 'ベンチプレス'] }),
+  });
+
+  const Storage = loadFreshStorage(mock);
+  assert.equal(Storage.getSchemaVersion(), 1);
+
+  const loaded = Storage.loadWorkouts();
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].weight, 0);
+  assert.equal(loaded[0].exerciseName, '懸垂（チンニング）');
+  assert.equal(Storage.getSchemaVersion(), CURRENT_SCHEMA_VERSION);
+  assert.equal(Storage.isTutorialCompleted(), true);
+
+  // Subsequent migration check is an idempotent no-op
+  const secondRun = Storage.migrateStorageIfNeeded();
+  assert.equal(secondRun.migrated, false);
+  assert.equal(secondRun.toVersion, CURRENT_SCHEMA_VERSION);
+});
+
+test('onStorageError notifies listeners on QuotaExceededError and exposes getLastStorageError', () => {
+  const quotaErr = new Error('QuotaExceededError');
+  quotaErr.name = 'QuotaExceededError';
+  const throwingStorage = {
+    getItem() {
+      return null;
+    },
+    setItem() {
+      throw quotaErr;
+    },
+    removeItem() {},
+  };
+
+  const Storage = loadFreshStorage(throwingStorage);
+  const received = [];
+  const unsubscribe = Storage.onStorageError((err) => received.push(err));
+
+  Storage.saveWorkouts([
+    { date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3 },
+  ]);
+
+  assert.equal(received.length, 1);
+  assert.equal(received[0].context, 'workouts');
+  assert.ok(received[0].message.includes('保存容量'));
+  assert.equal(Storage.getLastStorageError().message, received[0].message);
+
+  unsubscribe();
+  Storage.saveTheme('dark');
+  assert.equal(received.length, 1); // unsubscribed cleanly
+});
+
+test('exportWorkoutsJson v2 bundles presets & timerPrefs and parseWorkoutsJson / applyImportedSettings restore them alongside 0kg bodyweight', () => {
+  const mock = createMockStorage({
+    [STORAGE_KEYS.workouts]: JSON.stringify([]),
+    [STORAGE_KEYS.meta]: JSON.stringify({ initialized: true, isSample: false, tutorialCompleted: true }),
+  });
+  const Storage = loadFreshStorage(mock);
+
+  const exportedJson = Storage.exportWorkoutsJson(
+    [
+      {
+        id: 'bw_1',
+        date: '2026-12-02',
+        bodyPart: 'back',
+        exerciseName: '懸垂（チンニング）',
+        weight: 0,
+        reps: 10,
+        sets: 3,
+        memo: '自重トレ',
+        createdAt: 100,
+      },
+    ],
+    {
+      presets: { chest: ['ベンチプレス', 'カスタム胸種目'] },
+      timerPrefs: { durationSec: 120, muted: true, autoStart: false },
+    }
+  );
+
+  const parsedObj = JSON.parse(exportedJson);
+  assert.equal(parsedObj.version, 2);
+  assert.equal(parsedObj.schemaVersion, 2);
+
+  const parsed = Storage.parseWorkoutsJson(exportedJson);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.workouts[0].weight, 0);
+  assert.equal(parsed.hasSettings, true);
+  assert.ok(parsed.importedPresets.chest.includes('カスタム胸種目'));
+  assert.deepEqual(parsed.importedTimerPrefs, { durationSec: 120, muted: true, autoStart: false });
+
+  const applied = Storage.applyImportedSettings({
+    presets: parsed.importedPresets,
+    timerPrefs: parsed.importedTimerPrefs,
+  });
+  assert.ok(applied.presets.chest.includes('カスタム胸種目'));
+  assert.deepEqual(applied.timerPrefs, { durationSec: 120, muted: true, autoStart: false });
+  assert.ok(Storage.loadPresets().chest.includes('カスタム胸種目'));
+  assert.deepEqual(Storage.loadTimerPrefs(), { durationSec: 120, muted: true, autoStart: false });
+
+  // Negative weights are still rejected cleanly
+  const negParse = Storage.parseWorkoutsJson(
+    JSON.stringify([{ date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: -5, reps: 10, sets: 3 }])
+  );
+  assert.equal(negParse.ok, false);
+});
