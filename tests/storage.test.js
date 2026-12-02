@@ -196,3 +196,153 @@ test('sanitizeWorkout rejects impossible calendar dates while keeping valid reco
   assert.equal(valid.date, '2026-11-30');
   assert.equal(valid.weight, 60);
 });
+
+test('parseWorkoutsJson validates syntax, structure, and required workout fields strictly', () => {
+  const mock = createMockStorage();
+  const Storage = loadFreshStorage(mock);
+
+  // Valid exported wrapper object
+  const exported = Storage.exportWorkoutsJson([
+    {
+      id: 'imp_1',
+      date: '2026-12-01',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 82.5,
+      reps: 8,
+      sets: 3,
+      memo: 'フォーム安定',
+      createdAt: 1700000000000,
+    },
+  ]);
+  const resWrapper = Storage.parseWorkoutsJson(exported);
+  assert.equal(resWrapper.ok, true);
+  assert.equal(resWrapper.validCount, 1);
+  assert.equal(resWrapper.skippedCount, 0);
+  assert.equal(resWrapper.workouts[0].id, 'imp_1');
+  assert.equal(resWrapper.workouts[0].weight, 82.5);
+
+  // Valid plain array with partial invalid entries (skipped with reasons)
+  const mixed = Storage.parseWorkoutsJson(
+    JSON.stringify([
+      {
+        date: '2026-12-02',
+        bodyPart: 'back',
+        exerciseName: '懸垂',
+        weight: 65,
+        reps: 10,
+        sets: 3,
+      },
+      { date: '2026-02-31', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3 },
+      { date: '2026-12-02', bodyPart: 'unknown', exerciseName: '種目', weight: 60, reps: 10, sets: 3 },
+      { date: '2026-12-02', bodyPart: 'legs', exerciseName: 'スクワット', weight: 100, reps: 1.5, sets: 3 },
+      { date: '2026-12-02', bodyPart: 'legs', exerciseName: 'スクワット', weight: -10, reps: 8, sets: 3 },
+      { date: '2026-12-02', bodyPart: 'arms', exerciseName: 'カール', weight: true, reps: 10, sets: 2 },
+      null,
+    ])
+  );
+  assert.equal(mixed.ok, true);
+  assert.equal(mixed.totalCount, 7);
+  assert.equal(mixed.validCount, 1);
+  assert.equal(mixed.skippedCount, 6);
+  assert.equal(mixed.skippedReasons.length, 6);
+  assert.equal(mixed.workouts[0].exerciseName, '懸垂');
+
+  // Empty / malformed syntax / unexpected structure / empty array / all invalid
+  assert.equal(Storage.parseWorkoutsJson('').ok, false);
+  assert.equal(Storage.parseWorkoutsJson('{ broken json').ok, false);
+  assert.equal(Storage.parseWorkoutsJson('{"foo": "bar"}').ok, false);
+  assert.equal(Storage.parseWorkoutsJson('123').ok, false);
+  assert.equal(Storage.parseWorkoutsJson('[]').ok, false);
+
+  const allInvalid = Storage.parseWorkoutsJson(
+    JSON.stringify([
+      { date: '2026-12-02', bodyPart: 'chest', exerciseName: '', weight: 60, reps: 10, sets: 3 },
+      { date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 0, sets: 3 },
+    ])
+  );
+  assert.equal(allInvalid.ok, false);
+  assert.equal(allInvalid.validCount, 0);
+  assert.equal(allInvalid.skippedCount, 2);
+  assert.equal(allInvalid.skippedReasons.length, 2);
+});
+
+test('applyImportedWorkouts supports merge, duplicate skipping, replace, and persists across reload', () => {
+  const initialRecord = {
+    id: 'w_existing',
+    date: '2026-11-30',
+    bodyPart: 'chest',
+    exerciseName: 'ベンチプレス',
+    weight: 60,
+    reps: 10,
+    sets: 3,
+    memo: '既存記録',
+    createdAt: 1000,
+  };
+  const mock = createMockStorage({
+    [STORAGE_KEYS.workouts]: JSON.stringify([initialRecord]),
+    [STORAGE_KEYS.meta]: JSON.stringify({ initialized: true, isSample: false, tutorialCompleted: true }),
+  });
+  const Storage = loadFreshStorage(mock);
+
+  // Failed importWorkoutsJson throws and leaves existing localStorage data untouched
+  assert.throws(() => Storage.importWorkoutsJson('{ invalid'), /構文/);
+  assert.equal(Storage.loadWorkouts().length, 1);
+
+  // Merge mode appends new records, skips duplicate IDs, and persists across reload
+  const mergeRes = Storage.applyImportedWorkouts(
+    Storage.loadWorkouts(),
+    [
+      { ...initialRecord },
+      {
+        id: 'w_new_1',
+        date: '2026-12-01',
+        bodyPart: 'legs',
+        exerciseName: 'スクワット',
+        weight: 100,
+        reps: 8,
+        sets: 4,
+        memo: '',
+        createdAt: 2000,
+      },
+    ],
+    'merge'
+  );
+  assert.equal(mergeRes.mode, 'merge');
+  assert.equal(mergeRes.addedCount, 1);
+  assert.equal(mergeRes.duplicateCount, 1);
+  assert.equal(mergeRes.totalCount, 2);
+
+  const ReloadedAfterMerge = loadFreshStorage(mock);
+  const reloadedWorkouts = ReloadedAfterMerge.loadWorkouts();
+  assert.equal(reloadedWorkouts.length, 2);
+  assert.equal(reloadedWorkouts[1].exerciseName, 'スクワット');
+
+  // Replace mode overwrites existing workouts cleanly and persists across reload
+  const replaceRes = ReloadedAfterMerge.applyImportedWorkouts(
+    reloadedWorkouts,
+    [
+      {
+        id: 'w_replaced',
+        date: '2026-12-02',
+        bodyPart: 'back',
+        exerciseName: 'デッドリフト',
+        weight: 120,
+        reps: 5,
+        sets: 3,
+        memo: '置換後',
+        createdAt: 3000,
+      },
+    ],
+    'replace'
+  );
+  assert.equal(replaceRes.mode, 'replace');
+  assert.equal(replaceRes.addedCount, 1);
+  assert.equal(replaceRes.totalCount, 1);
+
+  const ReloadedAfterReplace = loadFreshStorage(mock);
+  const finalWorkouts = ReloadedAfterReplace.loadWorkouts();
+  assert.equal(finalWorkouts.length, 1);
+  assert.equal(finalWorkouts[0].id, 'w_replaced');
+  assert.equal(ReloadedAfterReplace.isUsingSampleData(), false);
+});

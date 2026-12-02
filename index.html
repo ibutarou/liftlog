@@ -199,9 +199,12 @@
             <h1 id="growth-heading" class="card-title">種目別の成長グラフ</h1>
             <p class="card-subtitle">推定1RMとセッション総ボリュームの推移、自己ベスト更新を確認できます。</p>
           </div>
-          <div class="metric-toggle" role="group" aria-label="表示指標を切り替え">
-            <button type="button" class="segment-btn is-active" data-growth-metric="oneRM">推定1RM (kg)</button>
-            <button type="button" class="segment-btn" data-growth-metric="volume">総ボリューム (kg)</button>
+          <div class="growth-toolbar-controls">
+            <div id="growthPeriodFilterGroup" class="segmented-control" role="group" aria-label="表示期間を選択"></div>
+            <div class="metric-toggle" role="group" aria-label="表示指標を切り替え">
+              <button type="button" class="segment-btn is-active" data-growth-metric="oneRM">推定1RM (kg)</button>
+              <button type="button" class="segment-btn" data-growth-metric="volume">総ボリューム (kg)</button>
+            </div>
           </div>
         </div>
 
@@ -291,10 +294,13 @@
             <p class="card-subtitle">カレンダーで実施日を確認したり、過去の記録の検索・編集・削除を行えます。</p>
           </div>
           <div class="data-actions-row">
+            <button type="button" id="importJsonBtn" class="btn-secondary-sm">JSONを読み込む</button>
+            <input type="file" id="importJsonFileInput" accept=".json,application/json" hidden />
             <button type="button" id="exportJsonBtn" class="btn-secondary-sm">JSON出力</button>
             <button type="button" id="clearAllBtn" class="btn-danger-sm">全データを削除</button>
           </div>
         </div>
+        <div id="historyImportStatus" class="import-status-banner" role="status" aria-live="polite" hidden></div>
       </div>
 
       <div class="history-layout">
@@ -478,6 +484,49 @@
     </div>
   </div>
 
+  <!-- JSON読み込み確認モーダル -->
+  <div id="importJsonModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="importModalTitle" hidden>
+    <div class="modal-backdrop" data-close-import-modal></div>
+    <div class="modal-dialog import-modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="importModalTitle" class="modal-title">JSONデータの読み込み</h2>
+          <p id="importModalFileName" class="modal-subtitle"></p>
+        </div>
+        <button type="button" id="closeImportModalBtn" class="modal-close-btn" aria-label="閉じる">×</button>
+      </div>
+
+      <div id="importModalSummary" class="import-summary-box"></div>
+
+      <div id="importModalWarnings" class="import-skip-details" hidden></div>
+
+      <div class="modal-section">
+        <span class="modal-section-label">読み込み方法を選択</span>
+        <div class="import-mode-options" role="radiogroup" aria-label="JSON読み込み方式">
+          <label class="import-mode-option">
+            <input type="radio" name="importMode" value="merge" checked />
+            <span class="import-mode-text">
+              <span class="import-mode-title">追加・マージ（おすすめ）</span>
+              <span class="import-mode-desc">現在の記録を残したまま新しいデータを追加します（同一IDは重複スキップ）。</span>
+            </span>
+          </label>
+          <label class="import-mode-option">
+            <input type="radio" name="importMode" value="replace" />
+            <span class="import-mode-text">
+              <span class="import-mode-title">上書き置換</span>
+              <span class="import-mode-desc">現在の記録をすべて消去し、読み込んだJSONのデータに置き換えます。</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="cancelImportModalBtn" class="btn-ghost-sm">キャンセル</button>
+        <button type="button" id="confirmImportBtn" class="btn-primary-sm">インポートを実行</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 初回チュートリアル（コーチマーク） -->
   <div id="tutorialOverlay" class="tutorial-overlay" role="dialog" aria-modal="true" aria-labelledby="tutorialTitle" hidden>
     <div id="tutorialSpotlight" class="tutorial-spotlight" aria-hidden="true"></div>
@@ -511,6 +560,7 @@
   <script src="src/recordController.js"></script>
   <script src="src/swipeNavigation.js"></script>
   <script src="src/tutorial.js"></script>
+  <script src="src/importModal.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>

@@ -182,6 +182,46 @@
   }
 
   /**
+   * Filters exercise PR history by shared period window while tracking both period highs and all-time PRs.
+   */
+  function getExerciseHistoryForPeriod(workouts, exerciseName, period = 'all', referenceDate) {
+    const allTime = getExerciseHistoryWithPR(workouts, exerciseName);
+    const entries = filterWorkoutsByPeriod(allTime.entries, period, referenceDate);
+
+    let bestOneRM = 0;
+    let bestOneRMDate = null;
+    let bestVolume = 0;
+    let bestVolumeDate = null;
+
+    for (const entry of entries) {
+      if (entry.oneRM > bestOneRM) {
+        bestOneRM = entry.oneRM;
+        bestOneRMDate = entry.date;
+      }
+      if (entry.volume > bestVolume) {
+        bestVolume = entry.volume;
+        bestVolumeDate = entry.date;
+      }
+    }
+
+    return {
+      period: period === undefined || period === null ? 'all' : period,
+      entries,
+      bestOneRM,
+      bestOneRMDate,
+      bestVolume,
+      bestVolumeDate,
+      latestEntry: entries.length > 0 ? entries[entries.length - 1] : null,
+      totalSessions: entries.length,
+      allTimeBestOneRM: allTime.bestOneRM,
+      allTimeBestOneRMDate: allTime.bestOneRMDate,
+      allTimeBestVolume: allTime.bestVolume,
+      allTimeBestVolumeDate: allTime.bestVolumeDate,
+      allTimeTotalSessions: allTime.totalSessions,
+    };
+  }
+
+  /**
    * Returns the most recent workout for the same exercise (optionally excluding an ID).
    */
   function getPreviousRecord(workouts, exerciseName, excludeId) {
@@ -948,6 +988,24 @@
   }
 
   /**
+   * Formats weight values with consistent decimal places for slider readouts to avoid digit jitter.
+   */
+  function formatSliderWeight(rawValue) {
+    if (rawValue === '' || rawValue === null || rawValue === undefined || typeof rawValue === 'boolean') {
+      return '0.0';
+    }
+    const num = Number(rawValue);
+    if (!Number.isFinite(num) || num <= 0) {
+      return '0.0';
+    }
+    const rounded = Math.round(num * 100) / 100;
+    if (Math.abs(rounded * 10 - Math.round(rounded * 10)) < 1e-9) {
+      return rounded.toFixed(1);
+    }
+    return rounded.toFixed(2);
+  }
+
+  /**
    * Adjusts weight or reps field value cleanly via +/- delta with field-specific bounds.
    */
   function stepSetFieldValue(rawValue, field, delta) {
@@ -1054,6 +1112,7 @@
     sortWorkoutsChronological,
     sortWorkoutsNewestFirst,
     getExerciseHistoryWithPR,
+    getExerciseHistoryForPeriod,
     getPreviousRecord,
     getPreviousSessionSets,
     validateRealtimeSet,
@@ -1061,6 +1120,7 @@
     applyPreviousSessionField,
     inheritFromPreviousSet,
     stepSetFieldValue,
+    formatSliderWeight,
     computeWeightSliderBounds,
     formatTimerSeconds,
     computeTimerRemainingMs,

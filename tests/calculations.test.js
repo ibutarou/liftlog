@@ -7,6 +7,7 @@ const {
   calculateOneRM,
   calculateVolume,
   getExerciseHistoryWithPR,
+  getExerciseHistoryForPeriod,
   getPreviousRecord,
   getPreviousSessionSets,
   validateRealtimeSet,
@@ -14,6 +15,7 @@ const {
   applyPreviousSessionField,
   inheritFromPreviousSet,
   stepSetFieldValue,
+  formatSliderWeight,
   computeWeightSliderBounds,
   evaluateNewRecordPR,
   filterWorkoutsByPeriod,
@@ -709,6 +711,15 @@ test('stepSetFieldValue and computeWeightSliderBounds adjust weight/reps and sca
   assert.deepEqual(computeWeightSliderBounds('60'), { min: 0, max: 150, step: 2.5, value: 60 });
   assert.deepEqual(computeWeightSliderBounds('140'), { min: 0, max: 175, step: 2.5, value: 140 });
   assert.deepEqual(computeWeightSliderBounds('200'), { min: 0, max: 225, step: 2.5, value: 200 });
+
+  assert.equal(formatSliderWeight(''), '0.0');
+  assert.equal(formatSliderWeight('0'), '0.0');
+  assert.equal(formatSliderWeight('60'), '60.0');
+  assert.equal(formatSliderWeight('62.5'), '62.5');
+  assert.equal(formatSliderWeight('100'), '100.0');
+  assert.equal(formatSliderWeight('62.25'), '62.25');
+  assert.equal(formatSliderWeight('invalid'), '0.0');
+  assert.equal(formatSliderWeight(true), '0.0');
 });
 
 test('Constants expose centralized app configuration and calculations guard against malformed inputs', () => {
@@ -744,4 +755,90 @@ test('Constants expose centralized app configuration and calculations guard agai
   assert.equal(stats.totalSets, 6);
   const history = getExerciseHistoryWithPR(dirtyWorkouts, 'ベンチプレス');
   assert.equal(history.totalSessions, 1);
+});
+
+test('getExerciseHistoryForPeriod filters sessions by period while keeping all-time PR flags and stats', () => {
+  const refDate = new Date(2026, 11, 2, 12, 0, 0, 0); // 2026-12-02
+  const workouts = [
+    {
+      id: 'b_old',
+      date: '2026-10-20',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 85,
+      reps: 10,
+      sets: 4,
+      createdAt: 1,
+    },
+    {
+      id: 'b_20d',
+      date: '2026-11-12',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 65,
+      reps: 10,
+      sets: 3,
+      createdAt: 2,
+    },
+    {
+      id: 'b_10d',
+      date: '2026-11-22',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 67.5,
+      reps: 10,
+      sets: 3,
+      createdAt: 3,
+    },
+    {
+      id: 'b_2d',
+      date: '2026-11-30',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      weight: 90,
+      reps: 10,
+      sets: 3,
+      createdAt: 4,
+    },
+  ];
+
+  // 'all' includes all 4 sessions
+  const allRes = getExerciseHistoryForPeriod(workouts, 'ベンチプレス', 'all', refDate);
+  assert.equal(allRes.totalSessions, 4);
+  assert.equal(allRes.bestOneRM, 120);
+  assert.equal(allRes.allTimeBestOneRM, 120);
+
+  // 30 days (2026-11-03 .. 2026-12-02): excludes b_old, keeps 3 sessions
+  const res30 = getExerciseHistoryForPeriod(workouts, 'ベンチプレス', 30, refDate);
+  assert.equal(res30.totalSessions, 3);
+  assert.equal(res30.entries[0].id, 'b_20d');
+  assert.equal(res30.bestOneRM, 120);
+  assert.equal(res30.bestVolume, 2700);
+  assert.equal(res30.allTimeBestVolume, 3400); // all-time volume PR from b_old
+
+  // 14 days (2026-11-19 .. 2026-12-02): 2 sessions
+  const res14 = getExerciseHistoryForPeriod(workouts, 'ベンチプレス', 14, refDate);
+  assert.equal(res14.totalSessions, 2);
+  assert.deepEqual(res14.entries.map((e) => e.id), ['b_10d', 'b_2d']);
+
+  // 7 days (2026-11-26 .. 2026-12-02): 1 session (retains true all-time PR flag)
+  const res7 = getExerciseHistoryForPeriod(workouts, 'ベンチプレス', 7, refDate);
+  assert.equal(res7.totalSessions, 1);
+  assert.equal(res7.entries[0].id, 'b_2d');
+  assert.equal(res7.entries[0].isOneRMPR, true);
+  assert.equal(res7.entries[0].isVolumePR, false);
+
+  // 0 sessions in narrowed period handles cleanly without errors
+  const deadlift7 = getExerciseHistoryForPeriod(
+    [{ id: 'd_old', date: '2026-10-20', bodyPart: 'back', exerciseName: 'デッドリフト', weight: 110, reps: 5, sets: 3, createdAt: 1 }],
+    'デッドリフト',
+    7,
+    refDate
+  );
+  assert.equal(deadlift7.totalSessions, 0);
+  assert.deepEqual(deadlift7.entries, []);
+  assert.equal(deadlift7.bestOneRM, 0);
+  assert.equal(deadlift7.bestOneRMDate, null);
+  assert.equal(deadlift7.latestEntry, null);
+  assert.ok(deadlift7.allTimeBestOneRM > 0);
 });

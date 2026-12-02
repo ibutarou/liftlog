@@ -540,15 +540,233 @@
     );
   }
 
-  function importWorkoutsJson(jsonText) {
-    const parsed = JSON.parse(jsonText);
-    const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.workouts) ? parsed.workouts : null;
-    if (!items) {
-      throw new Error('有効なワークアウトJSONではありません。');
+  function validateImportWorkoutItem(item, fallbackIndex) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, reason: 'データ形式がオブジェクトではありません' };
     }
-    const sanitized = items.map((item, idx) => sanitizeWorkout(item, idx)).filter(Boolean);
-    saveWorkouts(sanitized, { isSample: false });
-    return sanitized;
+
+    const rawDate = typeof item.date === 'string' ? item.date.trim() : '';
+    if (!isValidLocalDateString(rawDate)) {
+      return { ok: false, reason: '日付が不正または未指定' };
+    }
+
+    if (typeof item.bodyPart !== 'string' || !BODY_PART_MAP[item.bodyPart]) {
+      return { ok: false, reason: '部位が不正または未指定' };
+    }
+
+    const exerciseName = typeof item.exerciseName === 'string' ? item.exerciseName.trim() : '';
+    if (!exerciseName) {
+      return { ok: false, reason: '種目名が未指定' };
+    }
+
+    const hasWeight =
+      item.weight !== null &&
+      item.weight !== undefined &&
+      typeof item.weight !== 'boolean' &&
+      String(item.weight).trim() !== '';
+    const weight = hasWeight ? Number(item.weight) : NaN;
+    if (!Number.isFinite(weight) || weight <= 0) {
+      return { ok: false, reason: '重量が0より大きい数値ではありません' };
+    }
+
+    const hasReps =
+      item.reps !== null &&
+      item.reps !== undefined &&
+      typeof item.reps !== 'boolean' &&
+      String(item.reps).trim() !== '';
+    const reps = hasReps ? Number(item.reps) : NaN;
+    if (!Number.isInteger(reps) || reps < 1) {
+      return { ok: false, reason: '回数が1以上の整数ではありません' };
+    }
+
+    const hasSets =
+      item.sets !== null &&
+      item.sets !== undefined &&
+      typeof item.sets !== 'boolean' &&
+      String(item.sets).trim() !== '';
+    const sets = hasSets ? Number(item.sets) : NaN;
+    if (!Number.isInteger(sets) || sets < 1) {
+      return { ok: false, reason: 'セット数が1以上の整数ではありません' };
+    }
+
+    const id =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim()
+        : `${generateId()}_${fallbackIndex || 0}`;
+    const hasCreatedAt =
+      item.createdAt !== null &&
+      item.createdAt !== undefined &&
+      typeof item.createdAt !== 'boolean' &&
+      String(item.createdAt).trim() !== '' &&
+      Number.isFinite(Number(item.createdAt));
+    const createdAt = hasCreatedAt ? Number(item.createdAt) : Date.now() + (fallbackIndex || 0);
+
+    return {
+      ok: true,
+      workout: {
+        id,
+        date: rawDate,
+        bodyPart: item.bodyPart,
+        exerciseName,
+        weight: Math.round(weight * 100) / 100,
+        reps,
+        sets,
+        memo: typeof item.memo === 'string' ? item.memo.trim() : '',
+        createdAt,
+      },
+    };
+  }
+
+  function parseWorkoutsJson(jsonText) {
+    if (typeof jsonText !== 'string' || !jsonText.trim()) {
+      return {
+        ok: false,
+        error: 'JSONファイルが空です。有効なJSONファイルを選択してください。',
+        totalCount: 0,
+        validCount: 0,
+        skippedCount: 0,
+        skippedReasons: [],
+      };
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      return {
+        ok: false,
+        error: 'JSONの構文が正しくありません。ファイルの形式を確認してください。',
+        totalCount: 0,
+        validCount: 0,
+        skippedCount: 0,
+        skippedReasons: [],
+      };
+    }
+
+    const items = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray(parsed.workouts)
+      ? parsed.workouts
+      : null;
+
+    if (!items) {
+      return {
+        ok: false,
+        error: '想定外のJSON形式です。ワークアウトの配列、または「workouts」配列を含むJSONファイルを選択してください。',
+        totalCount: 0,
+        validCount: 0,
+        skippedCount: 0,
+        skippedReasons: [],
+      };
+    }
+
+    if (items.length === 0) {
+      return {
+        ok: false,
+        error: '読み込めるワークアウトデータが含まれていません（0件）。',
+        totalCount: 0,
+        validCount: 0,
+        skippedCount: 0,
+        skippedReasons: [],
+      };
+    }
+
+    const validItems = [];
+    const skippedReasons = [];
+
+    items.forEach((item, idx) => {
+      const check = validateImportWorkoutItem(item, idx);
+      if (check.ok) {
+        validItems.push(check.workout);
+      } else {
+        skippedReasons.push(`${idx + 1}件目: ${check.reason}`);
+      }
+    });
+
+    const skippedCount = skippedReasons.length;
+
+    if (validItems.length === 0) {
+      return {
+        ok: false,
+        error: `有効なワークアウトデータが見つかりませんでした（全${items.length}件が必須項目不足または不正な値のため読み込みできませんでした）。`,
+        totalCount: items.length,
+        validCount: 0,
+        skippedCount,
+        skippedReasons,
+      };
+    }
+
+    return {
+      ok: true,
+      workouts: validItems,
+      totalCount: items.length,
+      validCount: validItems.length,
+      skippedCount,
+      skippedReasons,
+    };
+  }
+
+  function applyImportedWorkouts(existingWorkouts, importedWorkouts, mode = 'merge') {
+    const resolvedMode = mode === 'replace' ? 'replace' : 'merge';
+    const existingList = Array.isArray(existingWorkouts)
+      ? existingWorkouts.map((item, idx) => sanitizeWorkout(item, idx)).filter(Boolean)
+      : [];
+    const incomingList = Array.isArray(importedWorkouts)
+      ? importedWorkouts.map((item, idx) => sanitizeWorkout(item, idx)).filter(Boolean)
+      : [];
+
+    let duplicateCount = 0;
+
+    if (resolvedMode === 'replace') {
+      const seenIds = new Set();
+      const deduped = [];
+      for (const item of incomingList) {
+        if (seenIds.has(item.id)) {
+          duplicateCount += 1;
+          continue;
+        }
+        seenIds.add(item.id);
+        deduped.push(item);
+      }
+      const saved = saveWorkouts(deduped, { isSample: false, tutorialCompleted: true });
+      return {
+        workouts: saved,
+        mode: 'replace',
+        addedCount: saved.length,
+        duplicateCount,
+        totalCount: saved.length,
+      };
+    }
+
+    const existingIds = new Set(existingList.map((item) => item.id));
+    const addedItems = [];
+    for (const item of incomingList) {
+      if (existingIds.has(item.id)) {
+        duplicateCount += 1;
+        continue;
+      }
+      existingIds.add(item.id);
+      addedItems.push(item);
+    }
+
+    const next = [...existingList, ...addedItems];
+    const saved = saveWorkouts(next, { isSample: false, tutorialCompleted: true });
+    return {
+      workouts: saved,
+      mode: 'merge',
+      addedCount: addedItems.length,
+      duplicateCount,
+      totalCount: saved.length,
+    };
+  }
+
+  function importWorkoutsJson(jsonText) {
+    const parsed = parseWorkoutsJson(jsonText);
+    if (!parsed.ok) {
+      throw new Error(parsed.error);
+    }
+    const result = applyImportedWorkouts([], parsed.workouts, 'replace');
+    return result.workouts;
   }
 
   const api = {
@@ -581,6 +799,8 @@
     removePresetExercise,
     resetBodyPartPresets,
     exportWorkoutsJson,
+    parseWorkoutsJson,
+    applyImportedWorkouts,
     importWorkoutsJson,
   };
 

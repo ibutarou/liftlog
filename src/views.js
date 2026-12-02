@@ -11,6 +11,7 @@
       calculateOneRM,
       calculateVolume,
       getExerciseHistoryWithPR,
+      getExerciseHistoryForPeriod,
       getUniqueExercises,
       calculateBodyPartStats,
       generateBalanceAdvice,
@@ -85,7 +86,25 @@
       shell.classList.toggle('is-scrollable-right', hasOverflow && !atRightEnd);
     }
 
+    function renderPeriodButtons(container, activePeriod, dataAttr) {
+      if (!container) return;
+      container.innerHTML = PERIOD_OPTIONS.map((opt) => {
+        const active = String(opt.value) === String(activePeriod);
+        return `<button type="button" class="segment-btn ${active ? 'is-active' : ''}" ${dataAttr}="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</button>`;
+      }).join('');
+    }
+
+    function getPeriodLabel(period) {
+      const match = PERIOD_OPTIONS.find((opt) => String(opt.value) === String(period));
+      return match ? match.label : '全期間';
+    }
+
     function renderGrowthView() {
+      renderPeriodButtons(els.growthPeriodFilterGroup, state.growthPeriod, 'data-growth-period');
+      els.growthMetricBtns.forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.growthMetric === state.growthMetric);
+      });
+
       const exercises = getUniqueExercises(state.workouts);
 
       if (exercises.length === 0) {
@@ -95,6 +114,7 @@
         els.growthHistoryCount.textContent = '0件';
         els.growthHistoryTable.innerHTML = '<p class="empty-muted">まずは「記録」タブでワークアウトを保存してください。</p>';
         Charts.renderGrowthChart(els.growthChartContainer, { history: { entries: [] }, metric: state.growthMetric });
+        requestAnimationFrame(updateHistoryTableScrollFade);
         return;
       }
 
@@ -121,38 +141,72 @@
         })
         .join('');
 
-      els.growthMetricBtns.forEach((btn) => {
-        btn.classList.toggle('is-active', btn.dataset.growthMetric === state.growthMetric);
-      });
-
-      const history = getExerciseHistoryWithPR(state.workouts, state.selectedExercise);
+      const history = getExerciseHistoryForPeriod(
+        state.workouts,
+        state.selectedExercise,
+        state.growthPeriod,
+        new Date()
+      );
+      const isFiltered = state.growthPeriod !== 'all';
+      const periodLabel = getPeriodLabel(state.growthPeriod);
+      const hasPeriodEntries = history.entries.length > 0;
       const latest = history.latestEntry;
       const latestIsPR = latest && (state.growthMetric === 'oneRM' ? latest.isOneRMPR : latest.isVolumePR);
 
-      els.growthKpiGrid.innerHTML = `
-        <div class="kpi-card ${latest && latest.isOneRMPR ? 'is-highlight' : ''}">
-          <div class="kpi-label">自己ベスト推定1RM</div>
-          <div class="kpi-value">${escapeHtml(formatNumber(history.bestOneRM))} kg</div>
-          <div class="kpi-sub">達成日: ${escapeHtml(history.bestOneRMDate || '—')}</div>
-        </div>
-        <div class="kpi-card ${latest && latest.isVolumePR ? 'is-highlight' : ''}">
-          <div class="kpi-label">自己ベスト総ボリューム</div>
-          <div class="kpi-value">${escapeHtml(formatNumber(history.bestVolume))} kg</div>
-          <div class="kpi-sub">達成日: ${escapeHtml(history.bestVolumeDate || '—')}</div>
-        </div>
-        <div class="kpi-card ${latestIsPR ? 'is-highlight' : ''}">
-          <div class="kpi-label">最新セッション (${escapeHtml(latest ? latest.date : '—')})</div>
-          <div class="kpi-value">${latest ? `${escapeHtml(formatNumber(latest.weight))}kg × ${escapeHtml(latest.reps)}回` : '—'}</div>
-          <div class="kpi-sub">${latestIsPR ? '★ 最新回で自己ベスト更新！' : `記録数: ${history.totalSessions} 回`}</div>
-        </div>
-      `;
+      if (!isFiltered) {
+        els.growthKpiGrid.innerHTML = `
+          <div class="kpi-card ${latest && latest.isOneRMPR ? 'is-highlight' : ''}">
+            <div class="kpi-label">自己ベスト推定1RM</div>
+            <div class="kpi-value">${escapeHtml(formatNumber(history.bestOneRM))} kg</div>
+            <div class="kpi-sub">達成日: ${escapeHtml(history.bestOneRMDate || '—')}</div>
+          </div>
+          <div class="kpi-card ${latest && latest.isVolumePR ? 'is-highlight' : ''}">
+            <div class="kpi-label">自己ベスト総ボリューム</div>
+            <div class="kpi-value">${escapeHtml(formatNumber(history.bestVolume))} kg</div>
+            <div class="kpi-sub">達成日: ${escapeHtml(history.bestVolumeDate || '—')}</div>
+          </div>
+          <div class="kpi-card ${latestIsPR ? 'is-highlight' : ''}">
+            <div class="kpi-label">最新セッション (${escapeHtml(latest ? latest.date : '—')})</div>
+            <div class="kpi-value">${latest ? `${escapeHtml(formatNumber(latest.weight))}kg × ${escapeHtml(latest.reps)}回` : '—'}</div>
+            <div class="kpi-sub">${latestIsPR ? '★ 最新回で自己ベスト更新！' : `記録数: ${history.totalSessions} 回`}</div>
+          </div>
+        `;
+      } else {
+        els.growthKpiGrid.innerHTML = `
+          <div class="kpi-card ${latest && latest.isOneRMPR ? 'is-highlight' : ''}">
+            <div class="kpi-label">期間内最高 推定1RM（${escapeHtml(periodLabel)}）</div>
+            <div class="kpi-value">${hasPeriodEntries ? `${escapeHtml(formatNumber(history.bestOneRM))} kg` : '—'}</div>
+            <div class="kpi-sub">達成日: ${escapeHtml(history.bestOneRMDate || '—')} ・ 全期間PR: ${escapeHtml(formatNumber(history.allTimeBestOneRM))}kg</div>
+          </div>
+          <div class="kpi-card ${latest && latest.isVolumePR ? 'is-highlight' : ''}">
+            <div class="kpi-label">期間内最高 総ボリューム（${escapeHtml(periodLabel)}）</div>
+            <div class="kpi-value">${hasPeriodEntries ? `${escapeHtml(formatNumber(history.bestVolume))} kg` : '—'}</div>
+            <div class="kpi-sub">達成日: ${escapeHtml(history.bestVolumeDate || '—')} ・ 全期間PR: ${escapeHtml(formatNumber(history.allTimeBestVolume))}kg</div>
+          </div>
+          <div class="kpi-card ${latestIsPR ? 'is-highlight' : ''}">
+            <div class="kpi-label">期間内最新セッション (${escapeHtml(latest ? latest.date : '—')})</div>
+            <div class="kpi-value">${latest ? `${escapeHtml(formatNumber(latest.weight))}kg × ${escapeHtml(latest.reps)}回` : '—'}</div>
+            <div class="kpi-sub">${latestIsPR ? '★ 全期間PR更新！' : hasPeriodEntries ? `期間内記録: ${history.totalSessions} 回` : '選択期間の記録なし'}</div>
+          </div>
+        `;
+      }
 
       Charts.renderGrowthChart(els.growthChartContainer, {
         history,
         metric: state.growthMetric,
+        emptyTitle: isFiltered ? '選択した期間の記録がありません' : undefined,
+        emptySubtitle: isFiltered
+          ? '期間を「直近30日」や「全期間」に切り替えるか、別の種目を選択してください。'
+          : undefined,
       });
 
       els.growthHistoryCount.textContent = `${history.totalSessions} 件`;
+      if (!hasPeriodEntries) {
+        els.growthHistoryTable.innerHTML = '<p class="empty-muted">選択した期間の記録がありません。</p>';
+        requestAnimationFrame(updateHistoryTableScrollFade);
+        return;
+      }
+
       const newestFirst = [...history.entries].reverse();
       const formatCompactDate = (dateStr) => {
         const parts = String(dateStr || '').split('-');
@@ -192,10 +246,7 @@
     }
 
     function renderBalanceView() {
-      els.periodFilterGroup.innerHTML = PERIOD_OPTIONS.map((opt) => {
-        const active = String(opt.value) === String(state.balancePeriod);
-        return `<button type="button" class="segment-btn ${active ? 'is-active' : ''}" data-period="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</button>`;
-      }).join('');
+      renderPeriodButtons(els.periodFilterGroup, state.balancePeriod, 'data-period');
 
       els.balanceChartBtns.forEach((btn) => {
         btn.classList.toggle('is-active', btn.dataset.balanceChart === state.balanceChartType);

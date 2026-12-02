@@ -30,6 +30,7 @@
       applyPreviousSessionField,
       inheritFromPreviousSet,
       stepSetFieldValue,
+      formatSliderWeight,
       computeWeightSliderBounds,
       evaluateNewRecordPR,
       normalizeExerciseName,
@@ -212,10 +213,7 @@
             const repsPlaceholder = prevSet ? String(prevSet.reps) : '10';
             const sliderBounds = computeWeightSliderBounds(row.weight);
             const isSliderOpen = state.realtime.activeWeightIdx === idx;
-            const sliderValText =
-              row.weight !== '' && Number.isFinite(Number(row.weight)) && Number(row.weight) > 0
-                ? `${escapeHtml(formatNumber(Number(row.weight)))} kg`
-                : '0 kg';
+            const sliderValText = `${escapeHtml(formatSliderWeight(row.weight))} kg`;
 
             return `
               <div class="rt-set-row${row.completed ? ' is-completed' : ''}${isSliderOpen ? ' is-weight-open' : ''}" data-set-idx="${idx}">
@@ -402,27 +400,26 @@
       onEditStarted();
     }
 
-    function syncWeightSliderDom(idx) {
+    function syncWeightSliderDom(idx, options) {
       if (!els.realtimeSetsList) return;
       const row = state.realtime.sets[idx];
       if (!row) return;
-      const bounds = computeWeightSliderBounds(row.weight);
+      const preserveBounds = Boolean(options && options.preserveBounds);
       const sliderEl = els.realtimeSetsList.querySelector(`[data-weight-slider="${idx}"]`);
       const valEl = els.realtimeSetsList.querySelector(`[data-slider-val="${idx}"]`);
       const maxEl = els.realtimeSetsList.querySelector(`[data-slider-max="${idx}"]`);
-      if (sliderEl) {
-        sliderEl.max = String(bounds.max);
-        sliderEl.value = String(bounds.value);
+      if (!preserveBounds) {
+        const bounds = computeWeightSliderBounds(row.weight);
+        if (sliderEl) {
+          sliderEl.max = String(bounds.max);
+          sliderEl.value = String(bounds.value);
+        }
+        if (maxEl) {
+          maxEl.textContent = `${bounds.max}kg`;
+        }
       }
       if (valEl) {
-        const num = Number(row.weight);
-        valEl.textContent =
-          row.weight !== '' && Number.isFinite(num) && num > 0
-            ? `${formatNumber(num)} kg`
-            : '0 kg';
-      }
-      if (maxEl) {
-        maxEl.textContent = `${bounds.max}kg`;
+        valEl.textContent = `${formatSliderWeight(row.weight)} kg`;
       }
     }
 
@@ -545,13 +542,14 @@
           if (slider) {
             const idx = Number(slider.dataset.weightSlider);
             if (!state.realtime.sets[idx]) return;
-            state.realtime.sets[idx].weight = slider.value;
+            const formatted = formatSliderWeight(slider.value);
+            state.realtime.sets[idx].weight = formatted;
             const weightInput = els.realtimeSetsList.querySelector(
               `[data-rt-field="weight"][data-set-idx="${idx}"]`
             );
-            if (weightInput) weightInput.value = slider.value;
+            if (weightInput) weightInput.value = formatted;
             if (els.realtimeError) els.realtimeError.hidden = true;
-            syncWeightSliderDom(idx);
+            syncWeightSliderDom(idx, { preserveBounds: true });
             syncNextInheritButtonState(idx);
             updateRealtimeProgressSummary();
             persistRealtimeDraft();
@@ -572,6 +570,13 @@
           syncNextInheritButtonState(idx);
           updateRealtimeProgressSummary();
           persistRealtimeDraft();
+        });
+
+        els.realtimeSetsList.addEventListener('change', (ev) => {
+          const slider = ev.target.closest('[data-weight-slider]');
+          if (!slider) return;
+          const idx = Number(slider.dataset.weightSlider);
+          syncWeightSliderDom(idx, { preserveBounds: false });
         });
 
         els.realtimeSetsList.addEventListener('click', (ev) => {

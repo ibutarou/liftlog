@@ -94,11 +94,15 @@
   /**
    * Renders the exercise growth line/area chart with PR markers and interactive tooltip.
    */
-  function renderGrowthChart(container, { history, metric, onSelectPoint }) {
+  function renderGrowthChart(container, { history, metric, onSelectPoint, emptyTitle, emptySubtitle }) {
     if (!container) return;
 
     const entries = (history && history.entries) || [];
     if (entries.length === 0) {
+      const title = emptyTitle || '選択した種目の記録がまだありません';
+      const subtitle =
+        emptySubtitle ||
+        '「記録」タブからトレーニングを登録すると、推定1RMや総ボリュームの推移がここに表示されます。';
       container.innerHTML = `
         <div class="chart-empty">
           <div class="chart-empty-icon" aria-hidden="true">
@@ -108,8 +112,8 @@
               <path d="M15.5 6.5h4v4" />
             </svg>
           </div>
-          <p class="chart-empty-title">選択した種目の記録がまだありません</p>
-          <p class="chart-empty-sub">「記録」タブからトレーニングを登録すると、推定1RMや総ボリュームの推移がここに表示されます。</p>
+          <p class="chart-empty-title">${escapeHtml(title)}</p>
+          <p class="chart-empty-sub">${escapeHtml(subtitle)}</p>
         </div>
       `;
       return;

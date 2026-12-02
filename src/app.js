@@ -13,6 +13,7 @@
     RecordController,
     SwipeNavigation,
     Tutorial,
+    ImportModal,
   } = root.LiftLog;
 
   const { BODY_PART_MAP, UI_TIMING } = Constants;
@@ -88,6 +89,7 @@
     quickSummaryGrid: document.getElementById('quickSummaryGrid'),
     growthExerciseSelect: document.getElementById('growthExerciseSelect'),
     growthExerciseChips: document.getElementById('growthExerciseChips'),
+    growthPeriodFilterGroup: document.getElementById('growthPeriodFilterGroup'),
     growthMetricBtns: document.querySelectorAll('[data-growth-metric]'),
     growthKpiGrid: document.getElementById('growthKpiGrid'),
     growthChartContainer: document.getElementById('growthChartContainer'),
@@ -101,6 +103,16 @@
     balanceMetricBtns: document.querySelectorAll('[data-balance-metric]'),
     balanceChartContainer: document.getElementById('balanceChartContainer'),
     balanceBreakdownTable: document.getElementById('balanceBreakdownTable'),
+    importJsonBtn: document.getElementById('importJsonBtn'),
+    importJsonFileInput: document.getElementById('importJsonFileInput'),
+    historyImportStatus: document.getElementById('historyImportStatus'),
+    importJsonModal: document.getElementById('importJsonModal'),
+    closeImportModalBtn: document.getElementById('closeImportModalBtn'),
+    cancelImportModalBtn: document.getElementById('cancelImportModalBtn'),
+    confirmImportBtn: document.getElementById('confirmImportBtn'),
+    importModalFileName: document.getElementById('importModalFileName'),
+    importModalSummary: document.getElementById('importModalSummary'),
+    importModalWarnings: document.getElementById('importModalWarnings'),
     exportJsonBtn: document.getElementById('exportJsonBtn'),
     clearAllBtn: document.getElementById('clearAllBtn'),
     calPrevMonthBtn: document.getElementById('calPrevMonthBtn'),
@@ -137,6 +149,7 @@
     activeTab: 'record',
     selectedBodyPart: savedRealtimeDraft && BODY_PART_MAP[savedRealtimeDraft.bodyPart] ? savedRealtimeDraft.bodyPart : 'chest',
     selectedExercise: '',
+    growthPeriod: 'all',
     growthMetric: 'oneRM',
     balancePeriod: 14,
     balanceChartType: 'radar',
@@ -184,9 +197,11 @@
     }
   }
 
-  function showToast(message, isPR) {
+  function showToast(message, variant) {
+    const isPR = variant === true || variant === 'pr';
+    const isError = variant === 'error';
     const toast = document.createElement('div');
-    toast.className = `toast${isPR ? ' is-pr' : ''}`;
+    toast.className = `toast${isPR ? ' is-pr' : ''}${isError ? ' is-error' : ''}`;
     if (isPR) {
       const iconSpan = document.createElement('span');
       iconSpan.className = 'toast-icon';
@@ -258,6 +273,21 @@
     Charts,
     showToast,
     onPresetsChanged: () => recordController.renderExerciseSuggestions(),
+  });
+
+  const importModal = ImportModal.createImportModal({
+    state,
+    els,
+    Storage,
+    Charts,
+    showToast,
+    onImported: () => {
+      if (state.editingId && !state.workouts.some((w) => w.id === state.editingId)) {
+        recordController.resetFormToCreateMode(false);
+      }
+      state.historySelectedDate = null;
+      refreshAllViews();
+    },
   });
 
   function renderTabContent(tab) {
@@ -361,6 +391,16 @@
         views.renderGrowthView();
       });
     });
+
+    if (els.growthPeriodFilterGroup) {
+      els.growthPeriodFilterGroup.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('[data-growth-period]');
+        if (!btn) return;
+        const val = btn.dataset.growthPeriod;
+        state.growthPeriod = val === 'all' ? 'all' : Number(val);
+        views.renderGrowthView();
+      });
+    }
 
     if (els.growthHistoryTable) {
       els.growthHistoryTable.addEventListener('scroll', views.updateHistoryTableScrollFade, {
@@ -525,6 +565,7 @@
       state.historyCalendarYear = today.getFullYear();
       state.historyCalendarMonth = today.getMonth();
       recordController.resetFormToCreateMode(false);
+      importModal.hideStatusBanner();
       refreshAllViews();
       showToast('全データを削除しました', false);
     });
@@ -543,6 +584,7 @@
     recordController.renderRealtimeMode();
     timerController.render();
     presetModal.bindEvents();
+    importModal.bindEvents();
     recordController.bindEvents();
     timerController.bindEvents();
     bindEvents();
