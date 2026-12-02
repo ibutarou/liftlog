@@ -113,6 +113,9 @@
     importModalFileName: document.getElementById('importModalFileName'),
     importModalSummary: document.getElementById('importModalSummary'),
     importModalWarnings: document.getElementById('importModalWarnings'),
+    importSettingsSection: document.getElementById('importSettingsSection'),
+    importSettingsCheckbox: document.getElementById('importSettingsCheckbox'),
+    importSettingsLabel: document.getElementById('importSettingsLabel'),
     exportJsonBtn: document.getElementById('exportJsonBtn'),
     clearAllBtn: document.getElementById('clearAllBtn'),
     calPrevMonthBtn: document.getElementById('calPrevMonthBtn'),
@@ -275,17 +278,33 @@
     onPresetsChanged: () => recordController.renderExerciseSuggestions(),
   });
 
+  let lastErrorToastAt = 0;
+  let lastErrorToastMsg = '';
+  Storage.onStorageError((errInfo) => {
+    const nowTs = Date.now();
+    if (errInfo.message === lastErrorToastMsg && nowTs - lastErrorToastAt < 3000) {
+      return;
+    }
+    lastErrorToastAt = nowTs;
+    lastErrorToastMsg = errInfo.message;
+    showToast(errInfo.message, 'error');
+  });
+
   const importModal = ImportModal.createImportModal({
     state,
     els,
     Storage,
     Charts,
     showToast,
-    onImported: () => {
+    onImported: (_result, _parsed, meta) => {
       if (state.editingId && !state.workouts.some((w) => w.id === state.editingId)) {
         recordController.resetFormToCreateMode(false);
       }
       state.historySelectedDate = null;
+      if (meta && meta.settingsApplied) {
+        timerController.render();
+        recordController.renderAutoTimerSwitch();
+      }
       refreshAllViews();
     },
   });
@@ -543,7 +562,14 @@
     }
 
     els.exportJsonBtn.addEventListener('click', () => {
-      const json = Storage.exportWorkoutsJson(state.workouts);
+      const json = Storage.exportWorkoutsJson(state.workouts, {
+        presets: state.exercisePresets,
+        timerPrefs: {
+          durationSec: state.timer.durationSec,
+          muted: state.timer.muted,
+          autoStart: state.timer.autoStart,
+        },
+      });
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

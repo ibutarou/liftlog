@@ -115,7 +115,7 @@
   }
 
   /**
-   * Returns chronological exercise entries enriched with 1RM, volume, and PR flags.
+   * Returns chronological exercise session entries (aggregated per date) enriched with 1RM, volume, and PR flags.
    */
   function getExerciseHistoryWithPR(workouts, exerciseName) {
     const key = normalizeExerciseName(exerciseName);
@@ -135,33 +135,98 @@
       (w) => normalizeExerciseName(w.exerciseName) === key
     );
 
+    const groupedByDate = [];
+    const byDateMap = new Map();
+    for (const w of filtered) {
+      const dateKey = typeof w.date === 'string' ? w.date : '';
+      let list = byDateMap.get(dateKey);
+      if (!list) {
+        list = [];
+        byDateMap.set(dateKey, list);
+        groupedByDate.push(list);
+      }
+      list.push(w);
+    }
+
     let maxOneRM = 0;
     let maxVolume = 0;
     let bestOneRMDate = null;
     let bestVolumeDate = null;
 
-    const entries = filtered.map((w, index) => {
-      const oneRM = calculateOneRM(w.weight, w.reps);
-      const volume = calculateVolume(w.weight, w.reps, w.sets);
-      const isFirstRecord = index === 0;
-      const isOneRMPR = index > 0 && oneRM > maxOneRM && oneRM > 0;
-      const isVolumePR = index > 0 && volume > maxVolume && volume > 0;
-      const oneRMDelta = index > 0 ? Math.round((oneRM - maxOneRM) * 10) / 10 : 0;
-      const volumeDelta = index > 0 ? Math.round((volume - maxVolume) * 10) / 10 : 0;
+    const entries = groupedByDate.map((dayRecords, index) => {
+      let topRecord = dayRecords[0];
+      let sessionOneRM = 0;
+      let sessionVolume = 0;
+      let totalSets = 0;
+      const memoSeen = new Set();
+      const memos = [];
+      const setDetails = [];
+      const recordIds = [];
 
-      if (oneRM > maxOneRM) {
-        maxOneRM = oneRM;
-        bestOneRMDate = w.date;
+      for (const r of dayRecords) {
+        const sets = Math.max(1, Math.round(Number(r.sets) || 1));
+        const oneRM = calculateOneRM(r.weight, r.reps);
+        const volume = calculateVolume(r.weight, r.reps, sets);
+
+        sessionVolume = Math.round((sessionVolume + volume) * 10) / 10;
+        totalSets += sets;
+        recordIds.push(r.id);
+        setDetails.push({
+          id: r.id,
+          weight: r.weight,
+          reps: r.reps,
+          sets,
+          oneRM,
+          volume,
+        });
+
+        const topOneRM = calculateOneRM(topRecord.weight, topRecord.reps);
+        if (
+          oneRM > topOneRM ||
+          (oneRM === topOneRM &&
+            (Number(r.weight) > Number(topRecord.weight) ||
+              (Number(r.weight) === Number(topRecord.weight) && Number(r.reps) > Number(topRecord.reps))))
+        ) {
+          topRecord = r;
+        }
+        if (oneRM > sessionOneRM) {
+          sessionOneRM = oneRM;
+        }
+
+        const m = typeof r.memo === 'string' ? r.memo.trim() : '';
+        if (m && !memoSeen.has(m)) {
+          memoSeen.add(m);
+          memos.push(m);
+        }
       }
-      if (volume > maxVolume) {
-        maxVolume = volume;
-        bestVolumeDate = w.date;
+
+      const isFirstRecord = index === 0;
+      const isOneRMPR = index > 0 && sessionOneRM > maxOneRM && sessionOneRM > 0;
+      const isVolumePR = index > 0 && sessionVolume > maxVolume && sessionVolume > 0;
+      const oneRMDelta = index > 0 ? Math.round((sessionOneRM - maxOneRM) * 10) / 10 : 0;
+      const volumeDelta = index > 0 ? Math.round((sessionVolume - maxVolume) * 10) / 10 : 0;
+
+      if (sessionOneRM > maxOneRM) {
+        maxOneRM = sessionOneRM;
+        bestOneRMDate = topRecord.date;
+      }
+      if (sessionVolume > maxVolume) {
+        maxVolume = sessionVolume;
+        bestVolumeDate = topRecord.date;
       }
 
       return {
-        ...w,
-        oneRM,
-        volume,
+        ...topRecord,
+        id: topRecord.id,
+        weight: topRecord.weight,
+        reps: topRecord.reps,
+        sets: totalSets,
+        memo: memos.join(' / '),
+        oneRM: sessionOneRM,
+        volume: sessionVolume,
+        recordIds,
+        setDetails,
+        isMultiWeight: dayRecords.length > 1,
         isFirstRecord,
         isOneRMPR,
         isVolumePR,
@@ -282,6 +347,55 @@
       hasHistory,
       isOneRMPR,
       isVolumePR,
+      oneRM,
+      volume,
+      prevBestOneRM,
+      prevBestVolume,
+      oneRMDelta: hasHistory ? Math.round((oneRM - prevBestOneRM) * 10) / 10 : 0,
+      volumeDelta: hasHistory ? Math.round((volume - prevBestVolume) * 10) / 10 : 0,
+    };
+  }
+
+  /**
+   * Evaluates whether a newly completed workout session (single or multi-weight sets)
+   * beats prior session records for the same exercise.
+   */
+  function evaluateSessionPR(existingWorkouts, newRecords) {
+    const incoming = (Array.isArray(newRecords) ? newRecords : []).filter((r) => r && typeof r === 'object');
+    if (incoming.length === 0) {
+      return {
+        hasHistory: false,
+        isOneRMPR: false,
+        isVolumePR: false,
+        oneRM: 0,
+        volume: 0,
+        prevBestOneRM: 0,
+        prevBestVolume: 0,
+        oneRMDelta: 0,
+        volumeDelta: 0,
+      };
+    }
+
+    const targetDate = incoming[0].date;
+    const exerciseName = incoming[0].exerciseName;
+    const newIds = new Set(incoming.map((r) => r.id).filter(Boolean));
+    const base = (Array.isArray(existingWorkouts) ? existingWorkouts : []).filter(
+      (w) => w && typeof w === 'object' && (!w.id || !newIds.has(w.id))
+    );
+
+    const combinedHistory = getExerciseHistoryWithPR([...base, ...incoming], exerciseName);
+    const targetEntry = combinedHistory.entries.find((e) => e.date === targetDate);
+    const priorEntries = combinedHistory.entries.filter((e) => e.date < targetDate);
+    const hasHistory = priorEntries.length > 0;
+    const prevBestOneRM = hasHistory ? Math.max(...priorEntries.map((e) => e.oneRM)) : 0;
+    const prevBestVolume = hasHistory ? Math.max(...priorEntries.map((e) => e.volume)) : 0;
+    const oneRM = targetEntry ? targetEntry.oneRM : 0;
+    const volume = targetEntry ? targetEntry.volume : 0;
+
+    return {
+      hasHistory,
+      isOneRMPR: Boolean(hasHistory && oneRM > prevBestOneRM && oneRM > 0),
+      isVolumePR: Boolean(hasHistory && volume > prevBestVolume && volume > 0),
       oneRM,
       volume,
       prevBestOneRM,
@@ -796,9 +910,9 @@
       return { valid: false, field: 'exerciseName', error: '種目名を入力または選択してください。' };
     }
     const weightStr = weightRaw === undefined || weightRaw === null ? '' : String(weightRaw).trim();
-    const weight = weightStr ? Number(weightStr) : NaN;
-    if (!Number.isFinite(weight) || weight <= 0) {
-      return { valid: false, field: 'weight', error: '重量は0より大きい数値を入力してください。' };
+    const weight = weightStr !== '' && typeof weightRaw !== 'boolean' ? Number(weightStr) : NaN;
+    if (!Number.isFinite(weight) || weight < 0) {
+      return { valid: false, field: 'weight', error: '重量は0以上の数値を入力してください（自重は0）。' };
     }
     const reps = parseStrictPositiveInt(repsRaw);
     if (reps === null) {
@@ -859,9 +973,9 @@
    */
   function validateRealtimeSet({ weightRaw, repsRaw }) {
     const weightStr = weightRaw === undefined || weightRaw === null ? '' : String(weightRaw).trim();
-    const weight = weightStr ? Number(weightStr) : NaN;
-    if (!Number.isFinite(weight) || weight <= 0) {
-      return { valid: false, field: 'weight', error: '完了するセットの重量は0より大きい数値を入力してください。' };
+    const weight = weightStr !== '' && typeof weightRaw !== 'boolean' ? Number(weightStr) : NaN;
+    if (!Number.isFinite(weight) || weight < 0) {
+      return { valid: false, field: 'weight', error: '完了するセットの重量は0以上の数値を入力してください（自重は0）。' };
     }
     const reps = parseStrictPositiveInt(repsRaw);
     if (reps === null) {
@@ -1006,6 +1120,18 @@
   }
 
   /**
+   * Formats a numeric weight for UI display ('自重' when 0kg, else '<n>kg').
+   */
+  function formatWeightDisplay(weight, formatNumberFn) {
+    const num = Number(weight);
+    if (Number.isFinite(num) && num === 0) {
+      return '自重';
+    }
+    const formatted = typeof formatNumberFn === 'function' ? formatNumberFn(weight) : String(weight);
+    return `${formatted}kg`;
+  }
+
+  /**
    * Adjusts weight or reps field value cleanly via +/- delta with field-specific bounds.
    */
   function stepSetFieldValue(rawValue, field, delta) {
@@ -1014,7 +1140,7 @@
     const base = Number.isFinite(numeric) ? numeric : 0;
 
     if (field === 'weight') {
-      const next = Math.max(0.5, Math.round((base + (Number(delta) || 0)) * 10) / 10);
+      const next = Math.max(0, Math.round((base + (Number(delta) || 0)) * 10) / 10);
       return String(next);
     }
 
@@ -1121,11 +1247,13 @@
     inheritFromPreviousSet,
     stepSetFieldValue,
     formatSliderWeight,
+    formatWeightDisplay,
     computeWeightSliderBounds,
     formatTimerSeconds,
     computeTimerRemainingMs,
     adjustTimerState,
     evaluateNewRecordPR,
+    evaluateSessionPR,
     getUniqueExercises,
     filterWorkoutsByPeriod,
     calculateBodyPartStats,

@@ -132,6 +132,23 @@
         defaultRadio.checked = true;
       }
 
+      if (els.importSettingsSection) {
+        if (parsed.hasSettings) {
+          const labels = [];
+          if (parsed.importedPresets) labels.push('よく使う種目');
+          if (parsed.importedTimerPrefs) labels.push('タイマー設定');
+          els.importSettingsSection.hidden = false;
+          if (els.importSettingsCheckbox) {
+            els.importSettingsCheckbox.checked = true;
+          }
+          if (els.importSettingsLabel) {
+            els.importSettingsLabel.textContent = `${labels.join('・')}も一緒に読み込む`;
+          }
+        } else {
+          els.importSettingsSection.hidden = true;
+        }
+      }
+
       els.importJsonModal.hidden = false;
       els.importJsonModal.scrollTop = 0;
       document.documentElement.classList.add('is-modal-open');
@@ -202,6 +219,32 @@
       const result = Storage.applyImportedWorkouts(state.workouts, parsed.workouts, mode);
       state.workouts = result.workouts;
 
+      const appliedSettingsLabels = [];
+      if (
+        parsed.hasSettings &&
+        els.importSettingsCheckbox &&
+        els.importSettingsCheckbox.checked &&
+        typeof Storage.applyImportedSettings === 'function'
+      ) {
+        const appliedSettings = Storage.applyImportedSettings({
+          presets: parsed.importedPresets,
+          timerPrefs: parsed.importedTimerPrefs,
+        });
+        if (appliedSettings.presets) {
+          state.exercisePresets = appliedSettings.presets;
+          appliedSettingsLabels.push('よく使う種目');
+        }
+        if (appliedSettings.timerPrefs) {
+          state.timer.durationSec = appliedSettings.timerPrefs.durationSec;
+          state.timer.muted = appliedSettings.timerPrefs.muted;
+          state.timer.autoStart = appliedSettings.timerPrefs.autoStart;
+          if (state.timer.status === 'idle') {
+            state.timer.remainingMs = appliedSettings.timerPrefs.durationSec * 1000;
+          }
+          appliedSettingsLabels.push('タイマー設定');
+        }
+      }
+
       let title;
       if (mode === 'replace') {
         title = `${result.addedCount}件のデータで上書き読み込みしました。`;
@@ -212,6 +255,9 @@
       }
 
       const detailParts = [];
+      if (appliedSettingsLabels.length > 0) {
+        detailParts.push(`設定反映: ${appliedSettingsLabels.join('・')}`);
+      }
       if (result.duplicateCount > 0) {
         detailParts.push(`重複ID ${result.duplicateCount}件をスキップ`);
       }
@@ -220,11 +266,14 @@
       }
       const details = detailParts.join(' ／ ');
       const bannerLevel = parsed.skippedCount > 0 ? 'warning' : 'success';
+      const saveError = typeof Storage.getLastStorageError === 'function' ? Storage.getLastStorageError() : null;
 
       closeModal();
-      onImported(result, parsed);
-      showStatusBanner(bannerLevel, title, details);
-      showToast(details ? `${title}（${details}）` : title, false);
+      onImported(result, parsed, { settingsApplied: appliedSettingsLabels.length > 0 });
+      if (!saveError) {
+        showStatusBanner(bannerLevel, title, details);
+        showToast(details ? `${title}（${details}）` : title, false);
+      }
     }
 
     function bindEvents() {

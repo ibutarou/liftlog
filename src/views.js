@@ -18,6 +18,7 @@
       sortWorkoutsNewestFirst,
       normalizeExerciseName,
       buildCalendarMonthData,
+      formatWeightDisplay,
     } = Calculations;
     const { escapeHtml, formatNumber } = Charts;
     const { UI_ICONS } = Icons;
@@ -43,6 +44,7 @@
           .map((w) => {
             const part = BODY_PART_MAP[w.bodyPart];
             const volume = calculateVolume(w.weight, w.reps, w.sets);
+            const weightLabel = formatWeightDisplay(w.weight, formatNumber);
             return `
               <div class="day-workout-item">
                 <div>
@@ -50,7 +52,7 @@
                     <span class="part-dot" style="background:${escapeHtml(part ? part.color : '#64748b')}"></span>
                     <span>${escapeHtml(w.exerciseName)}</span>
                   </div>
-                  <div class="day-workout-sub">${escapeHtml(formatNumber(w.weight))}kg × ${escapeHtml(w.reps)}回 × ${escapeHtml(w.sets)}セット（${escapeHtml(formatNumber(volume))}kg）</div>
+                  <div class="day-workout-sub">${escapeHtml(weightLabel)} × ${escapeHtml(w.reps)}回 × ${escapeHtml(w.sets)}セット（${escapeHtml(formatNumber(volume))}kg）</div>
                 </div>
                 <button type="button" class="btn-secondary-sm" data-edit-id="${escapeHtml(w.id)}">編集</button>
               </div>
@@ -167,7 +169,7 @@
           </div>
           <div class="kpi-card ${latestIsPR ? 'is-highlight' : ''}">
             <div class="kpi-label">最新セッション (${escapeHtml(latest ? latest.date : '—')})</div>
-            <div class="kpi-value">${latest ? `${escapeHtml(formatNumber(latest.weight))}kg × ${escapeHtml(latest.reps)}回` : '—'}</div>
+            <div class="kpi-value">${latest ? `${escapeHtml(formatWeightDisplay(latest.weight, formatNumber))} × ${escapeHtml(latest.reps)}回` : '—'}</div>
             <div class="kpi-sub">${latestIsPR ? '★ 最新回で自己ベスト更新！' : `記録数: ${history.totalSessions} 回`}</div>
           </div>
         `;
@@ -185,7 +187,7 @@
           </div>
           <div class="kpi-card ${latestIsPR ? 'is-highlight' : ''}">
             <div class="kpi-label">期間内最新セッション (${escapeHtml(latest ? latest.date : '—')})</div>
-            <div class="kpi-value">${latest ? `${escapeHtml(formatNumber(latest.weight))}kg × ${escapeHtml(latest.reps)}回` : '—'}</div>
+            <div class="kpi-value">${latest ? `${escapeHtml(formatWeightDisplay(latest.weight, formatNumber))} × ${escapeHtml(latest.reps)}回` : '—'}</div>
             <div class="kpi-sub">${latestIsPR ? '★ 全期間PR更新！' : hasPeriodEntries ? `期間内記録: ${history.totalSessions} 回` : '選択期間の記録なし'}</div>
           </div>
         `;
@@ -228,10 +230,15 @@
               .map((entry) => {
                 const rmBadge = entry.isOneRMPR ? ' <span class="pr-pill">★ <span class="pr-label-full">1RM </span>PR</span>' : '';
                 const volBadge = entry.isVolumePR ? ' <span class="pr-pill">★ <span class="pr-label-full">Vol </span>PR</span>' : '';
+                const weightLabel = formatWeightDisplay(entry.weight, formatNumber);
+                const specHtml =
+                  entry.isMultiWeight && Array.isArray(entry.setDetails) && entry.setDetails.length > 0
+                    ? `<span title="${escapeHtml(entry.setDetails.map((s) => `${formatWeightDisplay(s.weight, formatNumber)}×${s.reps}×${s.sets}`).join(' / '))}">最大 ${escapeHtml(weightLabel)} × ${escapeHtml(entry.reps)}（計${escapeHtml(entry.sets)}set）</span>`
+                    : `${escapeHtml(weightLabel)} × ${escapeHtml(entry.reps)} × ${escapeHtml(entry.sets)}`;
                 return `
                   <tr>
                     <td class="col-date"><span class="date-full">${escapeHtml(entry.date)}</span><span class="date-short">${escapeHtml(formatCompactDate(entry.date))}</span></td>
-                    <td class="col-num">${escapeHtml(formatNumber(entry.weight))}kg × ${escapeHtml(entry.reps)} × ${escapeHtml(entry.sets)}</td>
+                    <td class="col-num">${specHtml}</td>
                     <td class="col-num"><strong>${escapeHtml(formatNumber(entry.oneRM))}kg</strong>${rmBadge}</td>
                     <td class="col-num"><strong>${escapeHtml(formatNumber(entry.volume))}kg</strong>${volBadge}</td>
                     <td class="col-memo">${escapeHtml(entry.memo || '—')}</td>
@@ -408,7 +415,11 @@
         const h = getExerciseHistoryWithPR(state.workouts, ex.name);
         h.entries.forEach((entry) => {
           if (entry.isOneRMPR || entry.isVolumePR) {
-            prIds.add(entry.id);
+            const ids =
+              Array.isArray(entry.recordIds) && entry.recordIds.length > 0
+                ? entry.recordIds
+                : [entry.id];
+            ids.forEach((id) => prIds.add(id));
           }
         });
       });
@@ -460,7 +471,7 @@
                   ${prTag}
                 </div>
                 <div class="history-metrics">
-                  ${escapeHtml(formatNumber(w.weight))}kg × ${escapeHtml(w.reps)}回 × ${escapeHtml(w.sets)}セット
+                  ${escapeHtml(formatWeightDisplay(w.weight, formatNumber))} × ${escapeHtml(w.reps)}回 × ${escapeHtml(w.sets)}セット
                   ／ 推定1RM <strong>${escapeHtml(formatNumber(oneRM))}kg</strong>
                   ／ 総ボリューム <strong>${escapeHtml(formatNumber(volume))}kg</strong>
                 </div>

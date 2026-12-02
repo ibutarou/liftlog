@@ -16,8 +16,10 @@ const {
   inheritFromPreviousSet,
   stepSetFieldValue,
   formatSliderWeight,
+  formatWeightDisplay,
   computeWeightSliderBounds,
   evaluateNewRecordPR,
+  evaluateSessionPR,
   filterWorkoutsByPeriod,
   calculateBodyPartStats,
   generateBalanceAdvice,
@@ -562,9 +564,15 @@ test('getPreviousSessionSets expands the latest session date sets in chronologic
   assert.equal(getPreviousSessionSets(workouts, 'スクワット'), null);
 });
 
-test('validateRealtimeSet and buildWorkoutsFromRealtimeSets merge consecutive matching sets and reject invalid sets', () => {
+test('validateRealtimeSet and buildWorkoutsFromRealtimeSets merge consecutive matching sets and allow bodyweight 0kg', () => {
   assert.equal(validateRealtimeSet({ weightRaw: '60', repsRaw: '1.5' }).valid, false);
-  assert.equal(validateRealtimeSet({ weightRaw: '0', repsRaw: '10' }).valid, false);
+  assert.equal(validateRealtimeSet({ weightRaw: '-5', repsRaw: '10' }).valid, false);
+  assert.equal(validateRealtimeSet({ weightRaw: '', repsRaw: '10' }).valid, false);
+  assert.deepEqual(validateRealtimeSet({ weightRaw: '0', repsRaw: '10' }), {
+    valid: true,
+    weight: 0,
+    reps: 10,
+  });
   assert.deepEqual(validateRealtimeSet({ weightRaw: '62.5', repsRaw: '8' }), {
     valid: true,
     weight: 62.5,
@@ -701,7 +709,9 @@ test('stepSetFieldValue and computeWeightSliderBounds adjust weight/reps and sca
   assert.equal(stepSetFieldValue('', 'weight', 2.5), '2.5');
   assert.equal(stepSetFieldValue('60', 'weight', 2.5), '62.5');
   assert.equal(stepSetFieldValue('62.5', 'weight', -0.5), '62');
-  assert.equal(stepSetFieldValue('1', 'weight', -2.5), '0.5');
+  assert.equal(stepSetFieldValue('1', 'weight', -2.5), '0');
+  assert.equal(formatWeightDisplay(0), '自重');
+  assert.equal(formatWeightDisplay(60), '60kg');
 
   assert.equal(stepSetFieldValue('', 'reps', 1), '1');
   assert.equal(stepSetFieldValue('10', 'reps', -1), '9');
@@ -841,4 +851,43 @@ test('getExerciseHistoryForPeriod filters sessions by period while keeping all-t
   assert.equal(deadlift7.bestOneRMDate, null);
   assert.equal(deadlift7.latestEntry, null);
   assert.ok(deadlift7.allTimeBestOneRM > 0);
+});
+
+test('getExerciseHistoryWithPR and evaluateSessionPR aggregate same-day multi-weight sets into one session', () => {
+  const historyWorkouts = [
+    // Day 1: 60kg x 10 x 3 -> 1RM=80.0, Vol=1800
+    { id: 'd1_1', date: '2026-11-25', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3, memo: '調子普通', createdAt: 1 },
+    // Day 2: pyramid 60x10 (600) + 70x8 (560) + 80x6 (480) -> combined Vol=1640, top 1RM=96.0 (80x6)
+    { id: 'd2_1', date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 1, memo: 'アップ', createdAt: 2 },
+    { id: 'd2_2', date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 70, reps: 8, sets: 1, memo: '', createdAt: 3 },
+    { id: 'd2_3', date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 80, reps: 6, sets: 1, memo: 'メイン', createdAt: 4 },
+  ];
+
+  const hist = getExerciseHistoryWithPR(historyWorkouts, 'ベンチプレス');
+  assert.equal(hist.totalSessions, 2);
+  assert.equal(hist.entries[1].date, '2026-12-02');
+  assert.equal(hist.entries[1].isMultiWeight, true);
+  assert.equal(hist.entries[1].sets, 3);
+  assert.equal(hist.entries[1].oneRM, 96);
+  assert.equal(hist.entries[1].volume, 1640);
+  assert.equal(hist.entries[1].isOneRMPR, true);
+  assert.equal(hist.entries[1].isVolumePR, false);
+  assert.deepEqual(hist.entries[1].recordIds, ['d2_1', 'd2_2', 'd2_3']);
+  assert.equal(hist.entries[1].setDetails.length, 3);
+  assert.equal(hist.entries[1].memo, 'アップ / メイン');
+
+  // evaluateSessionPR compares new combined session against prior days
+  const prCheck = evaluateSessionPR(
+    [historyWorkouts[0]],
+    [
+      { date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 2 },
+      { date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 70, reps: 10, sets: 1 },
+    ]
+  );
+  // Combined volume = 1200 + 700 = 1900 > 1800, 1RM = 93.3 > 80.0
+  assert.equal(prCheck.hasHistory, true);
+  assert.equal(prCheck.isOneRMPR, true);
+  assert.equal(prCheck.isVolumePR, true);
+  assert.equal(prCheck.volume, 1900);
+  assert.equal(prCheck.volumeDelta, 100);
 });

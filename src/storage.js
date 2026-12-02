@@ -10,7 +10,63 @@
       ? require('./sampleData.js')
       : root.LiftLog.SampleData;
 
-  const { STORAGE_KEYS, BODY_PARTS, BODY_PART_MAP, TIMER_CONFIG, REALTIME_CONFIG } = Constants;
+  const {
+    STORAGE_KEYS,
+    BODY_PARTS,
+    BODY_PART_MAP,
+    TIMER_CONFIG,
+    REALTIME_CONFIG,
+    CURRENT_SCHEMA_VERSION = 2,
+  } = Constants;
+
+  let lastStorageError = null;
+  const storageErrorListeners = new Set();
+
+  function clearLastStorageError() {
+    lastStorageError = null;
+  }
+
+  function formatStorageErrorMessage(err) {
+    const isQuota = Boolean(
+      err &&
+        (err.name === 'QuotaExceededError' ||
+          err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+          err.code === 22 ||
+          err.code === 1014)
+    );
+    if (isQuota) {
+      return 'ブラウザの保存容量が上限に達したため保存できませんでした。履歴タブの「JSON出力」でバックアップを作成してください。';
+    }
+    return 'ブラウザの制限によりデータを保存できませんでした（プライベートブラウズ設定等を確認してください）。';
+  }
+
+  function reportStorageError(context, err) {
+    lastStorageError = {
+      context,
+      name: err && err.name ? String(err.name) : 'StorageError',
+      message: formatStorageErrorMessage(err),
+      timestamp: Date.now(),
+    };
+    storageErrorListeners.forEach((listener) => {
+      try {
+        listener(lastStorageError);
+      } catch {
+        // Ignore listener errors cleanly
+      }
+    });
+  }
+
+  function onStorageError(listener) {
+    if (typeof listener !== 'function') return () => {};
+    storageErrorListeners.add(listener);
+    return () => {
+      storageErrorListeners.delete(listener);
+    };
+  }
+
+  function getLastStorageError() {
+    return lastStorageError;
+  }
 
   function isValidLocalDateString(dateStr) {
     if (typeof dateStr !== 'string') return false;
@@ -36,17 +92,22 @@
   }
 
   function sanitizeWorkout(item, fallbackIndex) {
-    if (!item || typeof item !== 'object') return null;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
     const rawDate = typeof item.date === 'string' ? item.date.trim() : '';
     const date = isValidLocalDateString(rawDate) ? rawDate : null;
     const bodyPart = BODY_PART_MAP[item.bodyPart] ? item.bodyPart : null;
     const exerciseName = typeof item.exerciseName === 'string' ? item.exerciseName.trim() : '';
-    const weight = Number(item.weight);
+    const hasWeight =
+      item.weight !== null &&
+      item.weight !== undefined &&
+      typeof item.weight !== 'boolean' &&
+      String(item.weight).trim() !== '';
+    const weight = hasWeight ? Number(item.weight) : NaN;
     const reps = Number(item.reps);
     const sets = Number(item.sets);
 
     if (!date || !bodyPart || !exerciseName) return null;
-    if (!Number.isFinite(weight) || weight <= 0) return null;
+    if (!Number.isFinite(weight) || weight < 0) return null;
     if (!Number.isFinite(reps) || reps <= 0) return null;
     if (!Number.isFinite(sets) || sets <= 0) return null;
 
@@ -65,10 +126,24 @@
 
   function readMeta() {
     const storage = getStorage();
-    if (!storage) return { initialized: false, isSample: false, tutorialCompleted: false };
+    if (!storage) {
+      return {
+        initialized: false,
+        isSample: false,
+        tutorialCompleted: false,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      };
+    }
     try {
       const raw = storage.getItem(STORAGE_KEYS.meta);
-      if (!raw) return { initialized: false, isSample: false, tutorialCompleted: false };
+      if (!raw) {
+        return {
+          initialized: false,
+          isSample: false,
+          tutorialCompleted: false,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+        };
+      }
       const parsed = JSON.parse(raw);
       const initialized = Boolean(parsed && parsed.initialized);
       const isSample = Boolean(parsed && parsed.isSample);
@@ -76,24 +151,128 @@
         parsed && typeof parsed.tutorialCompleted === 'boolean'
           ? parsed.tutorialCompleted
           : Boolean(initialized && !isSample);
+      const rawVersion = parsed && Number(parsed.schemaVersion);
+      const schemaVersion =
+        Number.isInteger(rawVersion) && rawVersion >= 1
+          ? rawVersion
+          : initialized
+          ? 1
+          : CURRENT_SCHEMA_VERSION;
       return {
         initialized,
         isSample,
         tutorialCompleted,
+        schemaVersion,
       };
     } catch {
-      return { initialized: false, isSample: false, tutorialCompleted: false };
+      return {
+        initialized: false,
+        isSample: false,
+        tutorialCompleted: false,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      };
     }
   }
 
   function writeMeta(meta) {
     const storage = getStorage();
-    if (!storage) return;
+    if (!storage) return false;
     try {
-      storage.setItem(STORAGE_KEYS.meta, JSON.stringify(meta));
-    } catch {
-      // Ignore storage quota errors cleanly
+      const payload = {
+        initialized: Boolean(meta && meta.initialized),
+        isSample: Boolean(meta && meta.isSample),
+        tutorialCompleted: Boolean(meta && meta.tutorialCompleted),
+        schemaVersion:
+          meta && Number.isInteger(Number(meta.schemaVersion))
+            ? Number(meta.schemaVersion)
+            : CURRENT_SCHEMA_VERSION,
+      };
+      storage.setItem(STORAGE_KEYS.meta, JSON.stringify(payload));
+      return true;
+    } catch (err) {
+      reportStorageError('meta', err);
+      return false;
     }
+  }
+
+  function migrateV1ToV2(storage) {
+    const rawWorkouts = storage.getItem(STORAGE_KEYS.workouts);
+    if (rawWorkouts) {
+      try {
+        const parsed = JSON.parse(rawWorkouts);
+        if (Array.isArray(parsed)) {
+          const sanitized = parsed.map((item, idx) => sanitizeWorkout(item, idx)).filter(Boolean);
+          storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
+        }
+      } catch {
+        // Leave unreadable raw value untouched rather than deleting user data
+      }
+    }
+
+    const rawPresets = storage.getItem(STORAGE_KEYS.presets);
+    if (rawPresets) {
+      try {
+        const parsed = JSON.parse(rawPresets);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const normalized = {};
+          for (const part of BODY_PARTS) {
+            normalized[part.id] = Array.isArray(parsed[part.id])
+              ? sanitizePresetList(parsed[part.id])
+              : [...part.presets];
+          }
+          storage.setItem(STORAGE_KEYS.presets, JSON.stringify(normalized));
+        }
+      } catch {
+        // Ignore preset migration parse failure
+      }
+    }
+  }
+
+  const MIGRATIONS = {
+    2: migrateV1ToV2,
+  };
+
+  function getSchemaVersion() {
+    return readMeta().schemaVersion;
+  }
+
+  function migrateStorageIfNeeded() {
+    const storage = getStorage();
+    if (!storage) {
+      return { migrated: false, fromVersion: CURRENT_SCHEMA_VERSION, toVersion: CURRENT_SCHEMA_VERSION };
+    }
+    const meta = readMeta();
+    if (!meta.initialized || meta.schemaVersion >= CURRENT_SCHEMA_VERSION) {
+      return { migrated: false, fromVersion: meta.schemaVersion, toVersion: meta.schemaVersion };
+    }
+
+    const startVersion = meta.schemaVersion;
+    let version = startVersion;
+    clearLastStorageError();
+
+    while (version < CURRENT_SCHEMA_VERSION) {
+      const nextVersion = version + 1;
+      const step = MIGRATIONS[nextVersion];
+      if (typeof step === 'function') {
+        try {
+          step(storage);
+        } catch (err) {
+          reportStorageError(`migrate_v${nextVersion}`, err);
+          return { migrated: false, fromVersion: startVersion, toVersion: version };
+        }
+      }
+      version = nextVersion;
+    }
+
+    const wroteMeta = writeMeta({
+      ...meta,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    });
+    return {
+      migrated: wroteMeta && version > startVersion,
+      fromVersion: startVersion,
+      toVersion: wroteMeta ? version : startVersion,
+    };
   }
 
   function saveWorkouts(workouts, metaUpdates) {
@@ -102,9 +281,10 @@
       .filter(Boolean);
     const storage = getStorage();
     if (storage) {
+      clearLastStorageError();
       try {
-        storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
         const prevMeta = readMeta();
+        storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
         writeMeta({
           initialized: true,
           isSample:
@@ -115,9 +295,10 @@
             metaUpdates && typeof metaUpdates.tutorialCompleted === 'boolean'
               ? metaUpdates.tutorialCompleted
               : prevMeta.tutorialCompleted,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
         });
-      } catch {
-        // Ignore storage write errors
+      } catch (err) {
+        reportStorageError('workouts', err);
       }
     }
     return sanitized;
@@ -127,6 +308,11 @@
     const storage = getStorage();
     if (!storage) {
       return SampleData.createSampleWorkouts();
+    }
+
+    const metaBefore = readMeta();
+    if (metaBefore.initialized && metaBefore.schemaVersion < CURRENT_SCHEMA_VERSION) {
+      migrateStorageIfNeeded();
     }
 
     const meta = readMeta();
@@ -209,10 +395,11 @@
     const next = theme === 'dark' ? 'dark' : 'light';
     const storage = getStorage();
     if (storage) {
+      clearLastStorageError();
       try {
         storage.setItem(STORAGE_KEYS.theme, next);
-      } catch {
-        // Ignore storage write errors
+      } catch (err) {
+        reportStorageError('theme', err);
       }
     }
     return next;
@@ -283,10 +470,11 @@
     }
     const storage = getStorage();
     if (storage) {
+      clearLastStorageError();
       try {
         storage.setItem(STORAGE_KEYS.presets, JSON.stringify(next));
-      } catch {
-        // Ignore storage write errors
+      } catch (err) {
+        reportStorageError('presets', err);
       }
     }
     return next;
@@ -408,10 +596,11 @@
     };
     const storage = getStorage();
     if (storage) {
+      clearLastStorageError();
       try {
         storage.setItem(STORAGE_KEYS.timerPrefs, JSON.stringify(normalized));
-      } catch {
-        // Ignore storage write errors
+      } catch (err) {
+        reportStorageError('timerPrefs', err);
       }
     }
     return normalized;
@@ -447,6 +636,7 @@
     const maxSets = REALTIME_CONFIG ? REALTIME_CONFIG.maxSets : 30;
     const storage = getStorage();
     if (!storage || !draft || typeof draft !== 'object') return;
+    clearLastStorageError();
     try {
       const payload = {
         bodyPart: BODY_PART_MAP[draft.bodyPart] ? draft.bodyPart : 'chest',
@@ -461,8 +651,8 @@
           : [],
       };
       storage.setItem(STORAGE_KEYS.realtimeDraft, JSON.stringify(payload));
-    } catch {
-      // Ignore storage write errors
+    } catch (err) {
+      reportStorageError('realtimeDraft', err);
     }
   }
 
@@ -527,17 +717,59 @@
     return sample;
   }
 
-  function exportWorkoutsJson(workouts) {
-    return JSON.stringify(
-      {
-        app: 'マチョめも',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        workouts: workouts || [],
-      },
-      null,
-      2
-    );
+  function sanitizeImportedPresets(rawPresets) {
+    if (!rawPresets || typeof rawPresets !== 'object' || Array.isArray(rawPresets)) {
+      return null;
+    }
+    const out = {};
+    let hasAny = false;
+    for (const part of BODY_PARTS) {
+      if (Array.isArray(rawPresets[part.id])) {
+        out[part.id] = sanitizePresetList(rawPresets[part.id]);
+        hasAny = true;
+      }
+    }
+    return hasAny ? out : null;
+  }
+
+  function sanitizeImportedTimerPrefs(rawPrefs) {
+    if (!rawPrefs || typeof rawPrefs !== 'object' || Array.isArray(rawPrefs)) {
+      return null;
+    }
+    const defaultDuration = TIMER_CONFIG ? TIMER_CONFIG.defaultDurationSec : 90;
+    const minDuration = TIMER_CONFIG ? TIMER_CONFIG.minDurationSec : 15;
+    const maxDuration = TIMER_CONFIG ? TIMER_CONFIG.maxDurationSec : 3600;
+    const dur = Number(rawPrefs.durationSec);
+    const hasValidDur = Number.isFinite(dur) && dur >= minDuration && dur <= maxDuration;
+    const hasMuted = typeof rawPrefs.muted === 'boolean';
+    const hasAutoStart = typeof rawPrefs.autoStart === 'boolean';
+    if (!hasValidDur && !hasMuted && !hasAutoStart) {
+      return null;
+    }
+    return {
+      durationSec: hasValidDur ? Math.round(dur) : defaultDuration,
+      muted: hasMuted ? rawPrefs.muted : false,
+      autoStart: hasAutoStart ? rawPrefs.autoStart : true,
+    };
+  }
+
+  function exportWorkoutsJson(workouts, options) {
+    const payload = {
+      app: 'マチョめも',
+      version: 2,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      workouts: workouts || [],
+    };
+    if (options && typeof options === 'object') {
+      if (options.presets && typeof options.presets === 'object') {
+        payload.presets = options.presets;
+      }
+      if (options.timerPrefs && typeof options.timerPrefs === 'object') {
+        payload.timerPrefs = options.timerPrefs;
+      }
+    }
+    return JSON.stringify(payload, null, 2);
   }
 
   function validateImportWorkoutItem(item, fallbackIndex) {
@@ -565,8 +797,8 @@
       typeof item.weight !== 'boolean' &&
       String(item.weight).trim() !== '';
     const weight = hasWeight ? Number(item.weight) : NaN;
-    if (!Number.isFinite(weight) || weight <= 0) {
-      return { ok: false, reason: '重量が0より大きい数値ではありません' };
+    if (!Number.isFinite(weight) || weight < 0) {
+      return { ok: false, reason: '重量が0以上の数値ではありません' };
     }
 
     const hasReps =
@@ -696,6 +928,15 @@
       };
     }
 
+    const importedPresets =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? sanitizeImportedPresets(parsed.presets)
+        : null;
+    const importedTimerPrefs =
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? sanitizeImportedTimerPrefs(parsed.timerPrefs)
+        : null;
+
     return {
       ok: true,
       workouts: validItems,
@@ -703,6 +944,36 @@
       validCount: validItems.length,
       skippedCount,
       skippedReasons,
+      importedPresets,
+      importedTimerPrefs,
+      hasSettings: Boolean(importedPresets || importedTimerPrefs),
+    };
+  }
+
+  function applyImportedSettings(settings) {
+    if (!settings || typeof settings !== 'object') {
+      return { presets: null, timerPrefs: null };
+    }
+    let savedPresets = null;
+    let savedTimerPrefs = null;
+
+    const cleanPresets = sanitizeImportedPresets(settings.presets);
+    if (cleanPresets) {
+      const current = loadPresets();
+      savedPresets = savePresets({
+        ...current,
+        ...cleanPresets,
+      });
+    }
+
+    const cleanTimer = sanitizeImportedTimerPrefs(settings.timerPrefs);
+    if (cleanTimer) {
+      savedTimerPrefs = saveTimerPrefs(cleanTimer);
+    }
+
+    return {
+      presets: savedPresets,
+      timerPrefs: savedTimerPrefs,
     };
   }
 
@@ -771,6 +1042,10 @@
 
   const api = {
     sanitizeWorkout,
+    migrateStorageIfNeeded,
+    getSchemaVersion,
+    onStorageError,
+    getLastStorageError,
     loadWorkouts,
     saveWorkouts,
     addWorkout,
@@ -801,6 +1076,7 @@
     exportWorkoutsJson,
     parseWorkoutsJson,
     applyImportedWorkouts,
+    applyImportedSettings,
     importWorkoutsJson,
   };
 

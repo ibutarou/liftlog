@@ -98,6 +98,8 @@
     resizeDebounceMs: 120,
   };
 
+  const CURRENT_SCHEMA_VERSION = 2;
+
   const api = {
     BODY_PARTS,
     BODY_PART_MAP,
@@ -108,6 +110,7 @@
     REALTIME_CONFIG,
     SWIPE_CONFIG,
     UI_TIMING,
+    CURRENT_SCHEMA_VERSION,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

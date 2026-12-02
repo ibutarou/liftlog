@@ -31,8 +31,10 @@
       inheritFromPreviousSet,
       stepSetFieldValue,
       formatSliderWeight,
+      formatWeightDisplay,
       computeWeightSliderBounds,
       evaluateNewRecordPR,
+      evaluateSessionPR,
       normalizeExerciseName,
     } = Calculations;
     const { escapeHtml, formatNumber } = Charts;
@@ -199,7 +201,7 @@
             const prevPillsHtml = prevSet
               ? `<span class="rt-ref-group">
                    <span class="rt-ref-tag">前回</span>
-                   <button type="button" class="rt-prev-pill" data-copy-prev-weight="${idx}" title="前回の重量のみコピー">${escapeHtml(formatNumber(prevSet.weight))}kg</button>
+                   <button type="button" class="rt-prev-pill" data-copy-prev-weight="${idx}" title="前回の重量のみコピー">${escapeHtml(formatWeightDisplay(prevSet.weight, formatNumber))}</button>
                    <button type="button" class="rt-prev-pill" data-copy-prev-reps="${idx}" title="前回の回数のみコピー">${escapeHtml(prevSet.reps)}回</button>
                  </span>`
               : '<span class="rt-prev-empty">前回: —</span>';
@@ -214,6 +216,10 @@
             const sliderBounds = computeWeightSliderBounds(row.weight);
             const isSliderOpen = state.realtime.activeWeightIdx === idx;
             const sliderValText = `${escapeHtml(formatSliderWeight(row.weight))} kg`;
+            const isZeroWeight =
+              String(row.weight ?? '').trim() !== '' &&
+              Number.isFinite(Number(row.weight)) &&
+              Number(row.weight) === 0;
 
             return `
               <div class="rt-set-row${row.completed ? ' is-completed' : ''}${isSliderOpen ? ' is-weight-open' : ''}" data-set-idx="${idx}">
@@ -237,7 +243,7 @@
                       type="number"
                       inputmode="decimal"
                       step="0.5"
-                      min="0.5"
+                      min="0"
                       class="rt-stepper-input rt-weight-input"
                       data-rt-field="weight"
                       data-set-idx="${idx}"
@@ -324,6 +330,7 @@
                     <span class="rt-slider-bound" data-slider-max="${idx}">${sliderBounds.max}kg</span>
                   </div>
                   <div class="rt-slider-fine-row">
+                    <button type="button" class="rt-fine-btn is-bodyweight${isZeroWeight ? ' is-active' : ''}" data-rt-set-zero="${idx}">自重(0)</button>
                     <button type="button" class="rt-fine-btn" data-rt-step-field="weight" data-rt-step-delta="-5" data-set-idx="${idx}">−5</button>
                     <button type="button" class="rt-fine-btn" data-rt-step-field="weight" data-rt-step-delta="-0.5" data-set-idx="${idx}">−0.5</button>
                     <button type="button" class="rt-fine-btn" data-rt-step-field="weight" data-rt-step-delta="0.5" data-set-idx="${idx}">＋0.5</button>
@@ -408,6 +415,7 @@
       const sliderEl = els.realtimeSetsList.querySelector(`[data-weight-slider="${idx}"]`);
       const valEl = els.realtimeSetsList.querySelector(`[data-slider-val="${idx}"]`);
       const maxEl = els.realtimeSetsList.querySelector(`[data-slider-max="${idx}"]`);
+      const zeroBtn = els.realtimeSetsList.querySelector(`[data-rt-set-zero="${idx}"]`);
       if (!preserveBounds) {
         const bounds = computeWeightSliderBounds(row.weight);
         if (sliderEl) {
@@ -420,6 +428,13 @@
       }
       if (valEl) {
         valEl.textContent = `${formatSliderWeight(row.weight)} kg`;
+      }
+      if (zeroBtn) {
+        const isZero =
+          String(row.weight ?? '').trim() !== '' &&
+          Number.isFinite(Number(row.weight)) &&
+          Number(row.weight) === 0;
+        zeroBtn.classList.toggle('is-active', isZero);
       }
     }
 
@@ -589,6 +604,24 @@
           const closeSliderBtn = ev.target.closest('[data-close-weight-slider]');
           if (closeSliderBtn) {
             setActiveWeightSlider(null);
+            return;
+          }
+
+          const zeroBtn = ev.target.closest('[data-rt-set-zero]');
+          if (zeroBtn) {
+            const idx = Number(zeroBtn.dataset.rtSetZero);
+            const row = state.realtime.sets[idx];
+            if (!row) return;
+            row.weight = '0.0';
+            const inputEl = els.realtimeSetsList.querySelector(
+              `[data-rt-field="weight"][data-set-idx="${idx}"]`
+            );
+            if (inputEl) inputEl.value = '0.0';
+            if (els.realtimeError) els.realtimeError.hidden = true;
+            syncWeightSliderDom(idx);
+            syncNextInheritButtonState(idx);
+            updateRealtimeProgressSummary();
+            persistRealtimeDraft();
             return;
           }
 
@@ -788,55 +821,42 @@
               state.workouts = extraRes.workouts;
             }
             state.selectedExercise = firstRec.exerciseName;
-            resetFormToCreateMode(true);
-            showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
+            const saveError = Storage.getLastStorageError();
+            if (!saveError) {
+              resetFormToCreateMode(true);
+              showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
+            }
             onWorkoutSaved();
             return;
           }
 
-          let anyOneRMPR = false;
-          let anyVolPR = false;
-          let maxOneRMVal = 0;
-          let maxOneRMDelta = 0;
-          const workingHistory = [...state.workouts];
-          for (const rec of result.records) {
-            const prCheck = evaluateNewRecordPR(workingHistory, rec);
-            if (prCheck.isOneRMPR) {
-              anyOneRMPR = true;
-              if (prCheck.oneRM > maxOneRMVal) {
-                maxOneRMVal = prCheck.oneRM;
-                maxOneRMDelta = prCheck.oneRMDelta;
-              }
-            }
-            if (prCheck.isVolumePR) {
-              anyVolPR = true;
-            }
-            workingHistory.push(rec);
-          }
-
+          const prCheck = evaluateSessionPR(state.workouts, result.records);
           const saved = Storage.addWorkoutsBatch(state.workouts, result.records);
           state.workouts = saved.workouts;
           state.selectedExercise = firstRec.exerciseName;
 
-          Storage.clearRealtimeDraft();
-          state.realtime = {
-            exerciseName: '',
-            memo: '',
-            sets: createDefaultRealtimeSets(),
-            activeWeightIdx: null,
-          };
-          if (els.realtimeMemo) els.realtimeMemo.value = '';
+          const saveError = Storage.getLastStorageError();
+          if (!saveError) {
+            Storage.clearRealtimeDraft();
+            state.realtime = {
+              exerciseName: '',
+              memo: '',
+              sets: createDefaultRealtimeSets(),
+              activeWeightIdx: null,
+            };
+            if (els.realtimeMemo) els.realtimeMemo.value = '';
 
-          if (anyOneRMPR || anyVolPR) {
-            const msg = anyOneRMPR
-              ? `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 推定1RM ${formatNumber(maxOneRMVal)}kg +${formatNumber(maxOneRMDelta)}kg)`
-              : `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 総ボリューム ${formatNumber(result.totalVolume)}kg)`;
-            showToast(msg, true);
-          } else {
-            showToast(
-              `完了・保存しました：${firstRec.exerciseName} (${result.totalSets}セット · 合計${formatNumber(result.totalVolume)}kg)`,
-              false
-            );
+            if (prCheck.isOneRMPR || prCheck.isVolumePR) {
+              const msg = prCheck.isOneRMPR
+                ? `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 推定1RM ${formatNumber(prCheck.oneRM)}kg +${formatNumber(prCheck.oneRMDelta)}kg)`
+                : `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 総ボリューム ${formatNumber(prCheck.volume)}kg +${formatNumber(prCheck.volumeDelta)}kg)`;
+              showToast(msg, true);
+            } else {
+              showToast(
+                `完了・保存しました：${firstRec.exerciseName} (${result.totalSets}セット · 合計${formatNumber(result.totalVolume)}kg)`,
+                false
+              );
+            }
           }
 
           onWorkoutSaved();
