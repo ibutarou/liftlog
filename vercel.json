@@ -1,7 +1,4 @@
 {
-  "functions": {
-    "server.mjs": {
-      "includeFiles": "{index.html,styles.css,manifest.webmanifest,icons/**,src/**}"
-    }
-  }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs"
 }

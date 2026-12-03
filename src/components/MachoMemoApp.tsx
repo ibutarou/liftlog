@@ -1,0 +1,669 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BalanceView } from '@/components/balance/BalanceView';
+import { GrowthView } from '@/components/growth/GrowthView';
+import { HistoryView } from '@/components/history/HistoryView';
+import { AppHeader } from '@/components/layout/AppHeader';
+import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
+import { ConfirmModal } from '@/components/overlays/ConfirmModal';
+import { ImportJsonModal } from '@/components/overlays/ImportJsonModal';
+import { PresetEditorModal } from '@/components/overlays/PresetEditorModal';
+import { SettingsModal } from '@/components/overlays/SettingsModal';
+import { ToastContainer } from '@/components/overlays/ToastContainer';
+import { TutorialOverlay } from '@/components/overlays/TutorialOverlay';
+import { RecordView } from '@/components/record/RecordView';
+import { IntervalTimerDock } from '@/components/timer/IntervalTimerDock';
+import { useConfirmModal } from '@/hooks/useConfirmModal';
+import { useIntervalTimer } from '@/hooks/useIntervalTimer';
+import { useRealtimeRecord } from '@/hooks/useRealtimeRecord';
+import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
+import { useTheme } from '@/hooks/useTheme';
+import { useToast } from '@/hooks/useToast';
+import { useWorkouts } from '@/hooks/useWorkouts';
+import { formatLocalDate } from '@/lib/calculations';
+import { clearRealtimeDraft, exportWorkoutsJson, parseWorkoutsJson } from '@/lib/storage';
+import type {
+  BalanceChartType,
+  BalanceMetric,
+  BodyPartId,
+  GrowthMetric,
+  ImportMode,
+  ImportStatusBannerState,
+  ParseWorkoutsResult,
+  PeriodValue,
+  TabId,
+} from '@/types/workout';
+
+function readFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('ファイルの読み込みに失敗しました。'));
+    reader.readAsText(file, 'utf-8');
+  });
+}
+
+export function MachoMemoApp() {
+  const [activeTab, setActiveTabState] = useState<TabId>('record');
+  const [skipTabAnimation, setSkipTabAnimation] = useState(false);
+
+  const [selectedExercise, setSelectedExercise] = useState('');
+  const [growthPeriod, setGrowthPeriod] = useState<PeriodValue>('all');
+  const [growthMetric, setGrowthMetric] = useState<GrowthMetric>('oneRM');
+
+  const [balancePeriod, setBalancePeriod] = useState<PeriodValue>(14);
+  const [balanceChartType, setBalanceChartType] = useState<BalanceChartType>('radar');
+  const [balanceMetric, setBalanceMetric] = useState<BalanceMetric>('sets');
+
+  const [historyPartFilter, setHistoryPartFilter] = useState<'all' | BodyPartId>('all');
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyCalendarYear, setHistoryCalendarYear] = useState<number | null>(null);
+  const [historyCalendarMonth, setHistoryCalendarMonth] = useState<number | null>(null);
+  const [historySelectedDate, setHistorySelectedDate] = useState<string | null>(null);
+
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    fileName: string;
+    parsed: Extract<ParseWorkoutsResult, { ok: true }>;
+  } | null>(null);
+  const [importStatusBanner, setImportStatusBanner] = useState<ImportStatusBannerState | null>(null);
+
+  const presetToggleBtnRef = useRef<HTMLButtonElement | null>(null);
+  const settingsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const importBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tutorialReturnTabRef = useRef<TabId>('record');
+  const tutorialReplayModeRef = useRef(false);
+
+  const { theme, toggleTheme } = useTheme();
+  const { toasts, showToast, dismissToast } = useToast();
+  const { isOpen: confirmOpen, confirmState, openConfirm, acceptConfirm, cancelConfirm } = useConfirmModal();
+  const {
+    hydrated,
+    workouts,
+    exercisePresets,
+    usingSampleData,
+    tutorialOpen,
+    setTutorialOpen,
+    addBatch,
+    editWorkout,
+    removeWorkout,
+    clearAll,
+    completeTutorial,
+    addPreset,
+    removePreset,
+    resetPresets,
+    runImport,
+  } = useWorkouts(showToast);
+
+  const timerCtrl = useIntervalTimer(showToast);
+
+  const selectTab = useCallback((tab: TabId, options?: { skipAnimation?: boolean }) => {
+    setSkipTabAnimation(Boolean(options?.skipAnimation));
+    setActiveTabState(tab);
+  }, []);
+
+  const recordCtrl = useRealtimeRecord({
+    workouts,
+    hydrated,
+    timerAutoStart: timerCtrl.timer.autoStart,
+    showToast,
+    confirmAction: openConfirm,
+    onTimerAutoStart: () => timerCtrl.start(timerCtrl.timer.durationSec),
+    onWorkoutCompleted: () => timerCtrl.close(),
+    onAddBatch: addBatch,
+    onUpdateWorkout: editWorkout,
+    onEditStarted: () => selectTab('record'),
+    onExerciseSaved: (name) => setSelectedExercise(name),
+  });
+
+  const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
+    activeTab,
+    onSelectTab: selectTab,
+  });
+
+  useEffect(() => {
+    const now = new Date();
+    setHistoryCalendarYear(now.getFullYear());
+    setHistoryCalendarMonth(now.getMonth());
+  }, []);
+
+  useEffect(() => {
+    document.body.classList.toggle('is-record-tab', activeTab === 'record');
+  }, [activeTab]);
+
+  useEffect(() => {
+    document.body.classList.toggle('is-tutorial-open', tutorialOpen);
+  }, [tutorialOpen]);
+
+  useEffect(() => {
+    return () => {
+      document.body.classList.remove('is-record-tab', 'is-modal-open', 'is-tutorial-open');
+      document.documentElement.classList.remove('is-modal-open');
+    };
+  }, []);
+
+  const isAnyModalOpen = settingsModalOpen || confirmOpen || presetModalOpen || pendingImport !== null;
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('is-modal-open', isAnyModalOpen);
+    document.body.classList.toggle('is-modal-open', isAnyModalOpen);
+  }, [isAnyModalOpen]);
+
+  const handleSelectTab = useCallback(
+    (tab: TabId, options?: { skipAnimation?: boolean }) => {
+      resetVisuals();
+      selectTab(tab, options);
+    },
+    [resetVisuals, selectTab]
+  );
+
+  const handleDeleteHistoryItem = useCallback(
+    async (id: string) => {
+      const ok = await openConfirm({
+        title: '記録を削除',
+        message: 'このトレーニング記録を削除しますか？\n削除した記録は元に戻せません。',
+        confirmLabel: '削除する',
+        cancelLabel: 'キャンセル',
+        isDanger: true,
+      });
+      if (!ok) return;
+      removeWorkout(id);
+      if (recordCtrl.editingId === id) {
+        recordCtrl.resetFormToCreateMode(false);
+      }
+      showToast('記録を削除しました', false);
+    },
+    [openConfirm, recordCtrl, removeWorkout, showToast]
+  );
+
+  const handleClearAllWorkouts = useCallback(async () => {
+    if (workouts.length === 0) return;
+    const ok = await openConfirm({
+      title: '全データを削除',
+      message: '保存されている全ての記録を削除しますか？（元に戻せません）',
+      confirmLabel: 'すべて削除',
+      cancelLabel: 'キャンセル',
+      isDanger: true,
+    });
+    if (!ok) return;
+    const today = new Date();
+    clearAll();
+    setSelectedExercise('');
+    setHistorySelectedDate(null);
+    setHistoryCalendarYear(today.getFullYear());
+    setHistoryCalendarMonth(today.getMonth());
+    recordCtrl.resetFormToCreateMode(false);
+    setImportStatusBanner(null);
+    setSettingsModalOpen(false);
+    showToast('全データを削除しました', false);
+  }, [clearAll, openConfirm, recordCtrl, showToast, workouts.length]);
+
+  const handleExportJson = useCallback(() => {
+    const json = exportWorkoutsJson(workouts, {
+      presets: exercisePresets,
+      timerPrefs: {
+        durationSec: timerCtrl.timer.durationSec,
+        muted: timerCtrl.timer.muted,
+        autoStart: timerCtrl.timer.autoStart,
+      },
+    });
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `machomemo_${formatLocalDate(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('JSONファイルを書き出しました', false);
+  }, [exercisePresets, showToast, timerCtrl.timer.autoStart, timerCtrl.timer.durationSec, timerCtrl.timer.muted, workouts]);
+
+  const handleSelectImportFile = useCallback(
+    async (file: File) => {
+      let text: string;
+      try {
+        text = await readFileText(file);
+      } catch {
+        const msg = 'JSONファイルの読み込みに失敗しました。';
+        setImportStatusBanner({
+          level: 'error',
+          title: msg,
+          details: `ファイル「${file.name}」を開けませんでした。`,
+        });
+        showToast(msg, 'error');
+        return;
+      }
+
+      const parsed = parseWorkoutsJson(text);
+      if (!parsed.ok) {
+        let details = '';
+        if (parsed.skippedReasons.length > 0) {
+          const preview = parsed.skippedReasons.slice(0, 3).join(' / ');
+          const rest = parsed.skippedReasons.length - 3;
+          details = rest > 0 ? `${preview}（ほか${rest}件）` : preview;
+        }
+        setImportStatusBanner({ level: 'error', title: parsed.error, details });
+        showToast(parsed.error, 'error');
+        return;
+      }
+
+      setImportStatusBanner(null);
+      setPendingImport({ fileName: file.name, parsed });
+    },
+    [showToast]
+  );
+
+  const handleConfirmImport = useCallback(
+    (mode: ImportMode, includeSettings: boolean) => {
+      if (!pendingImport) return;
+      const { parsed } = pendingImport;
+      const { importResult, appliedSettings, saveError } = runImport(parsed, mode, includeSettings);
+
+      const appliedSettingsLabels: string[] = [];
+      if (appliedSettings?.presets) {
+        appliedSettingsLabels.push('よく使う種目');
+      }
+      if (appliedSettings?.timerPrefs) {
+        timerCtrl.applyImportedTimerPrefs(appliedSettings.timerPrefs);
+        appliedSettingsLabels.push('タイマー設定');
+      }
+
+      let title: string;
+      if (mode === 'replace') {
+        title = `${importResult.addedCount}件のデータで上書き読み込みしました。`;
+      } else if (importResult.addedCount > 0) {
+        title = `${importResult.addedCount}件の記録を追加しました（合計 ${importResult.totalCount}件）。`;
+      } else {
+        title = `すべての有効データはすでに登録済みでした（合計 ${importResult.totalCount}件）。`;
+      }
+
+      const detailParts: string[] = [];
+      if (appliedSettingsLabels.length > 0) {
+        detailParts.push(`設定反映: ${appliedSettingsLabels.join('・')}`);
+      }
+      if (importResult.duplicateCount > 0) {
+        detailParts.push(`重複ID ${importResult.duplicateCount}件をスキップ`);
+      }
+      if (parsed.skippedCount > 0) {
+        detailParts.push(`形式・項目不正 ${parsed.skippedCount}件をスキップ`);
+      }
+      const details = detailParts.join(' ／ ');
+      const level = parsed.skippedCount > 0 ? 'warning' : 'success';
+
+      setPendingImport(null);
+      setSelectedExercise('');
+      setHistorySelectedDate(null);
+      recordCtrl.resetFormToCreateMode(false);
+      if (importResult.workouts.length > 0) {
+        const latest = [...importResult.workouts].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+        if (latest?.date) {
+          const [yStr, mStr] = latest.date.split('-');
+          const y = Number(yStr);
+          const m = Number(mStr) - 1;
+          if (Number.isInteger(y) && Number.isInteger(m) && m >= 0 && m <= 11) {
+            setHistoryCalendarYear(y);
+            setHistoryCalendarMonth(m);
+          }
+        }
+      }
+
+      if (!saveError) {
+        setImportStatusBanner({ level, title, details });
+        showToast(details ? `${title}（${details}）` : title, false);
+      }
+      setSettingsModalOpen(false);
+      requestAnimationFrame(() => {
+        settingsBtnRef.current?.focus({ preventScroll: true });
+      });
+    },
+    [pendingImport, recordCtrl, runImport, showToast, timerCtrl]
+  );
+
+  const handleCloseImportModal = useCallback(() => {
+    setPendingImport(null);
+    requestAnimationFrame(() => {
+      if (settingsModalOpen) {
+        importBtnRef.current?.focus({ preventScroll: true });
+      } else {
+        settingsBtnRef.current?.focus({ preventScroll: true });
+      }
+    });
+  }, [settingsModalOpen]);
+
+  const handleCloseSettingsModal = useCallback(() => {
+    setSettingsModalOpen(false);
+    requestAnimationFrame(() => {
+      settingsBtnRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const handleClosePresetModal = useCallback(() => {
+    setPresetModalOpen(false);
+    requestAnimationFrame(() => {
+      presetToggleBtnRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const handleAddPreset = useCallback(
+    (part: BodyPartId, name: string) => {
+      const result = addPreset(part, name);
+      if (result.added) {
+        showToast(`「${name.trim()}」をよく使う種目に追加しました`, false);
+      } else if (result.reason === 'duplicate') {
+        showToast('その種目はすでに登録されています', false);
+      }
+    },
+    [addPreset, showToast]
+  );
+
+  const handleRemovePreset = useCallback(
+    (part: BodyPartId, name: string) => {
+      removePreset(part, name);
+      showToast(`「${name}」をよく使う種目から削除しました`, false);
+    },
+    [removePreset, showToast]
+  );
+
+  const handleResetPresets = useCallback(
+    (part: BodyPartId) => {
+      resetPresets(part);
+      showToast('この部位のよく使う種目を初期値に戻しました', false);
+    },
+    [resetPresets, showToast]
+  );
+
+  const handleReplayTutorial = useCallback(() => {
+    tutorialReturnTabRef.current = activeTab;
+    tutorialReplayModeRef.current = !usingSampleData;
+    setSettingsModalOpen(false);
+    setTutorialOpen(true);
+  }, [activeTab, setTutorialOpen, usingSampleData]);
+
+  const handlePrepareTutorialStep = useCallback(
+    (stepIndex: number, tab: TabId) => {
+      handleSelectTab(tab, { skipAnimation: true });
+      if (tutorialReplayModeRef.current) {
+        return;
+      }
+      if (stepIndex === 0 || stepIndex === 1) {
+        recordCtrl.setSelectedBodyPart('chest');
+        recordCtrl.updateExerciseName('ベンチプレス');
+      } else if (stepIndex === 2) {
+        if (!recordCtrl.exerciseName.trim()) {
+          recordCtrl.updateExerciseName('ベンチプレス');
+        }
+      } else if (stepIndex === 3) {
+        setSelectedExercise('ベンチプレス');
+        setGrowthMetric('oneRM');
+      } else if (stepIndex === 4) {
+        setBalancePeriod(14);
+        setBalanceChartType('radar');
+      } else if (stepIndex === 5) {
+        const today = new Date();
+        setHistoryCalendarYear(today.getFullYear());
+        setHistoryCalendarMonth(today.getMonth());
+        setHistorySelectedDate(null);
+      }
+    },
+    [handleSelectTab, recordCtrl]
+  );
+
+  const handleCompleteTutorial = useCallback(() => {
+    if (tutorialReplayModeRef.current) {
+      tutorialReplayModeRef.current = false;
+      setTutorialOpen(false);
+      handleSelectTab(tutorialReturnTabRef.current, { skipAnimation: true });
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+      return;
+    }
+
+    const result = completeTutorial();
+    clearRealtimeDraft();
+    setSelectedExercise('');
+    setHistorySelectedDate(null);
+    recordCtrl.setExerciseName('');
+    recordCtrl.resetFormToCreateMode(false);
+    handleSelectTab('record', { skipAnimation: true });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+    if (result.clearedSample) {
+      showToast('チュートリアル完了！サンプルデータを消去しました。最初の記録をつけてみましょう。', false);
+    }
+  }, [completeTutorial, handleSelectTab, recordCtrl, setTutorialOpen, showToast]);
+
+  const handlePrevMonth = useCallback(() => {
+    setHistoryCalendarMonth((prevM) => {
+      if (prevM === null) return 0;
+      if (prevM <= 0) {
+        setHistoryCalendarYear((prevY) => (prevY === null ? 2026 : prevY - 1));
+        return 11;
+      }
+      return prevM - 1;
+    });
+  }, []);
+
+  const handleNextMonth = useCallback(() => {
+    setHistoryCalendarMonth((prevM) => {
+      if (prevM === null) return 0;
+      if (prevM >= 11) {
+        setHistoryCalendarYear((prevY) => (prevY === null ? 2026 : prevY + 1));
+        return 0;
+      }
+      return prevM + 1;
+    });
+  }, []);
+
+  const handleTodayCalendar = useCallback(() => {
+    const today = new Date();
+    setHistoryCalendarYear(today.getFullYear());
+    setHistoryCalendarMonth(today.getMonth());
+    setHistorySelectedDate(formatLocalDate(today));
+  }, []);
+
+  const handleSelectCalendarDate = useCallback((dateStr: string) => {
+    setHistorySelectedDate((prev) => (prev === dateStr ? null : dateStr));
+  }, []);
+
+  return (
+    <>
+      <AppHeader
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        usingSampleData={usingSampleData}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        settingsModalOpen={settingsModalOpen}
+        settingsBtnRef={settingsBtnRef}
+        onOpenSettings={() => setSettingsModalOpen(true)}
+        inert={isAnyModalOpen}
+      />
+
+      <main
+        ref={appMainRef}
+        className="app-main"
+        aria-hidden={isAnyModalOpen ? true : undefined}
+        {...(isAnyModalOpen ? { inert: true as unknown as boolean } : {})}
+      >
+        <div id="swipeStage" ref={swipeStageRef} className="swipe-stage">
+          <RecordView
+            isActive={activeTab === 'record'}
+            skipAnimation={skipTabAnimation}
+            presetModalOpen={presetModalOpen}
+            presetToggleBtnRef={presetToggleBtnRef}
+            viewRef={registerViewRef('record')}
+            workouts={workouts}
+            exercisePresets={exercisePresets}
+            selectedDate={recordCtrl.selectedDate}
+            onChangeDate={recordCtrl.setSelectedDate}
+            selectedBodyPart={recordCtrl.selectedBodyPart}
+            onSelectBodyPart={recordCtrl.selectBodyPart}
+            exerciseName={recordCtrl.exerciseName}
+            onChangeExerciseName={recordCtrl.updateExerciseName}
+            onSelectPresetExercise={recordCtrl.selectPresetExercise}
+            onOpenPresetEditor={() => setPresetModalOpen(true)}
+            memo={recordCtrl.memo}
+            onChangeMemo={recordCtrl.updateMemo}
+            sets={recordCtrl.sets}
+            activeWeightIdx={recordCtrl.activeWeightIdx}
+            setActiveWeightIdx={recordCtrl.setActiveWeightIdx}
+            editingId={recordCtrl.editingId}
+            realtimeError={recordCtrl.realtimeError}
+            prevSession={recordCtrl.prevSession}
+            progressStats={recordCtrl.progressStats}
+            inputExerciseRef={recordCtrl.inputExerciseRef}
+            timerVisible={timerCtrl.timer.visible}
+            timerAutoStart={timerCtrl.timer.autoStart}
+            onToggleTimerOpen={() => (timerCtrl.timer.visible ? timerCtrl.close() : timerCtrl.open())}
+            onToggleAutoStart={timerCtrl.toggleAutoStart}
+            onCopyAllPrevField={recordCtrl.copyAllPreviousField}
+            onCopyPrevSingleField={recordCtrl.copySinglePreviousField}
+            onInheritPrevRow={recordCtrl.inheritPrevRow}
+            onFieldChange={recordCtrl.updateSetField}
+            onStepField={recordCtrl.stepSetField}
+            onSliderChange={recordCtrl.applySliderWeight}
+            onSetZero={recordCtrl.setZeroWeight}
+            onToggleCompleted={recordCtrl.toggleSetCompleted}
+            onRemoveSet={recordCtrl.removeSetRow}
+            onAddSet={recordCtrl.addSetRow}
+            onFinish={recordCtrl.handleFinishWorkout}
+            onCancelEdit={() => recordCtrl.resetFormToCreateMode(false)}
+            onStartEditWorkout={recordCtrl.startEditWorkout}
+          />
+
+          <GrowthView
+            isActive={activeTab === 'growth'}
+            viewRef={registerViewRef('growth')}
+            workouts={workouts}
+            selectedExercise={selectedExercise}
+            onSelectExercise={setSelectedExercise}
+            growthPeriod={growthPeriod}
+            onChangeGrowthPeriod={setGrowthPeriod}
+            growthMetric={growthMetric}
+            onChangeGrowthMetric={setGrowthMetric}
+          />
+
+          <BalanceView
+            isActive={activeTab === 'balance'}
+            viewRef={registerViewRef('balance')}
+            workouts={workouts}
+            balancePeriod={balancePeriod}
+            onChangeBalancePeriod={setBalancePeriod}
+            balanceChartType={balanceChartType}
+            onChangeBalanceChartType={setBalanceChartType}
+            balanceMetric={balanceMetric}
+            onChangeBalanceMetric={setBalanceMetric}
+          />
+
+          <HistoryView
+            isActive={activeTab === 'history'}
+            viewRef={registerViewRef('history')}
+            workouts={workouts}
+            partFilter={historyPartFilter}
+            onChangePartFilter={setHistoryPartFilter}
+            searchQuery={historyQuery}
+            onChangeSearchQuery={setHistoryQuery}
+            calendarYear={historyCalendarYear}
+            calendarMonth={historyCalendarMonth}
+            selectedDate={historySelectedDate}
+            onPrevMonth={handlePrevMonth}
+            onNextMonth={handleNextMonth}
+            onToday={handleTodayCalendar}
+            onSelectCalendarDate={handleSelectCalendarDate}
+            onClearSelectedDate={() => setHistorySelectedDate(null)}
+            onAddForDate={(targetDate) => {
+              recordCtrl.setSelectedDate(targetDate);
+              recordCtrl.resetFormToCreateMode(true);
+              handleSelectTab('record');
+              requestAnimationFrame(() => {
+                recordCtrl.inputExerciseRef.current?.focus();
+              });
+            }}
+            onEditWorkout={recordCtrl.startEditWorkout}
+            onDeleteWorkout={handleDeleteHistoryItem}
+            importStatusBanner={importStatusBanner}
+            onDismissImportStatus={() => setImportStatusBanner(null)}
+          />
+        </div>
+      </main>
+
+      <IntervalTimerDock
+        timer={timerCtrl.timer}
+        remSec={timerCtrl.remSec}
+        progressRatio={timerCtrl.progressRatio}
+        isWarning={timerCtrl.isWarning}
+        isFlashing={timerCtrl.isFlashing}
+        inert={isAnyModalOpen}
+        onToggleRunning={timerCtrl.toggleRunning}
+        onAdjust={timerCtrl.adjust}
+        onReset={timerCtrl.reset}
+        onToggleMute={timerCtrl.toggleMute}
+        onToggleExpandMobile={timerCtrl.toggleExpandMobile}
+        onToggleCompact={timerCtrl.toggleCompact}
+        onExpandFromCompact={timerCtrl.expandFromCompact}
+        onClose={timerCtrl.close}
+        onSelectPreset={(sec) => timerCtrl.start(sec)}
+      />
+
+      <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isAnyModalOpen} />
+
+      <PresetEditorModal
+        isOpen={presetModalOpen}
+        initialBodyPart={recordCtrl.selectedBodyPart}
+        exercisePresets={exercisePresets}
+        workouts={workouts}
+        onClose={handleClosePresetModal}
+        onAddPreset={handleAddPreset}
+        onRemovePreset={handleRemovePreset}
+        onResetPart={handleResetPresets}
+      />
+
+      <SettingsModal
+        isOpen={settingsModalOpen}
+        isBlockedByChildModal={confirmOpen || pendingImport !== null}
+        workoutCount={workouts.length}
+        importStatusBanner={importStatusBanner}
+        onDismissImportStatus={() => setImportStatusBanner(null)}
+        onClose={handleCloseSettingsModal}
+        onSelectImportFile={handleSelectImportFile}
+        onExportJson={handleExportJson}
+        onClearAll={handleClearAllWorkouts}
+        onReplayTutorial={handleReplayTutorial}
+        importBtnRef={importBtnRef}
+      />
+
+      <ImportJsonModal
+        pendingImport={pendingImport}
+        currentWorkoutCount={workouts.length}
+        onClose={handleCloseImportModal}
+        onConfirmImport={handleConfirmImport}
+      />
+
+      <ConfirmModal
+        isOpen={confirmOpen}
+        title={confirmState?.title || '確認'}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || 'OK'}
+        cancelLabel={confirmState?.cancelLabel || 'キャンセル'}
+        isDanger={Boolean(confirmState?.isDanger)}
+        onConfirm={acceptConfirm}
+        onCancel={cancelConfirm}
+      />
+
+      <TutorialOverlay
+        isOpen={tutorialOpen}
+        showSampleClearNote={usingSampleData}
+        onPrepareStep={handlePrepareTutorialStep}
+        onComplete={handleCompleteTutorial}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </>
+  );
+}

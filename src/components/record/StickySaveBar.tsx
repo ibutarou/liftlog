@@ -1,0 +1,48 @@
+'use client';
+
+import { formatNumber } from '@/lib/chartHelpers';
+
+interface StickySaveBarProps {
+  completedCount: number;
+  totalCount: number;
+  completedVolume: number;
+  editingId: string | null;
+  realtimeError: string;
+  onFinish: () => void;
+}
+
+export function StickySaveBar({
+  completedCount,
+  totalCount,
+  completedVolume,
+  editingId,
+  realtimeError,
+  onFinish,
+}: StickySaveBarProps) {
+  return (
+    <div id="realtimeSaveBar" className="rt-sticky-save-bar">
+      <p id="realtimeError" className="form-error rt-sticky-error" hidden={!realtimeError}>
+        {realtimeError}
+      </p>
+      <div className="rt-sticky-save-inner">
+        <div id="realtimeSaveStatus" className="rt-sticky-save-meta">
+          <span>
+            完了 <strong>{completedCount}/{totalCount}</strong>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            合計 <strong>{formatNumber(completedVolume)}kg</strong>
+          </span>
+        </div>
+        <button
+          type="button"
+          id="finishRealtimeBtn"
+          className="btn-primary-lg rt-save-btn"
+          onClick={onFinish}
+        >
+          {editingId ? 'この内容で更新する' : 'ワークアウト完了'}
+        </button>
+      </div>
+    </div>
+  );
+}

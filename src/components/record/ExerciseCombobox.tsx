@@ -1,0 +1,339 @@
+'use client';
+
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CheckIcon, ChevronDownIcon } from '@/components/icons/UiIcons';
+import { normalizeExerciseName, normalizeForSearch } from '@/lib/calculations';
+import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
+import type { BodyPartId, ExercisePresetsMap, Workout } from '@/types/workout';
+
+interface ExerciseOption {
+  name: string;
+  normalized: string;
+  searchKey: string;
+  group: 'current' | 'other';
+  bodyPart: BodyPartId;
+  isPreset: boolean;
+}
+
+interface ExerciseComboboxProps {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  value: string;
+  selectedBodyPart: BodyPartId;
+  exercisePresets: ExercisePresetsMap;
+  workouts: ReadonlyArray<Workout>;
+  onChange: (value: string) => void;
+  onSelectOption: (name: string, bodyPart: BodyPartId) => void;
+}
+
+export function ExerciseCombobox({
+  inputRef,
+  value,
+  selectedBodyPart,
+  exercisePresets,
+  workouts,
+  onChange,
+  onSelectOption,
+}: ExerciseComboboxProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [showAllOnOpen, setShowAllOnOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const listboxId = 'exerciseSuggestionsList';
+  const optionIdPrefix = useId();
+
+  const allOptions = useMemo<ExerciseOption[]>(() => {
+    const seen = new Set<string>();
+    const options: ExerciseOption[] = [];
+
+    const appendPartOptions = (partId: BodyPartId, group: 'current' | 'other') => {
+      const partObj = BODY_PART_MAP[partId];
+      const presetList = Array.isArray(exercisePresets[partId])
+        ? exercisePresets[partId]
+        : partObj
+        ? partObj.presets
+        : [];
+
+      for (const presetName of presetList) {
+        const trimmed = presetName.trim();
+        const norm = normalizeExerciseName(trimmed);
+        if (!norm || seen.has(norm)) continue;
+        seen.add(norm);
+        options.push({
+          name: trimmed,
+          normalized: norm,
+          searchKey: normalizeForSearch(trimmed),
+          group,
+          bodyPart: partId,
+          isPreset: true,
+        });
+      }
+
+      for (const w of workouts) {
+        if (w.bodyPart !== partId || !w.exerciseName) continue;
+        const trimmed = w.exerciseName.trim();
+        const norm = normalizeExerciseName(trimmed);
+        if (!norm || seen.has(norm)) continue;
+        seen.add(norm);
+        options.push({
+          name: trimmed,
+          normalized: norm,
+          searchKey: normalizeForSearch(trimmed),
+          group,
+          bodyPart: partId,
+          isPreset: false,
+        });
+      }
+    };
+
+    appendPartOptions(selectedBodyPart, 'current');
+    for (const part of BODY_PARTS) {
+      if (part.id !== selectedBodyPart) {
+        appendPartOptions(part.id, 'other');
+      }
+    }
+
+    return options;
+  }, [exercisePresets, selectedBodyPart, workouts]);
+
+  const normalizedQuery = normalizeExerciseName(value);
+  const searchQuery = normalizeForSearch(value);
+  const exactMatch = normalizedQuery !== '' && allOptions.some((opt) => opt.normalized === normalizedQuery);
+  const shouldShowAll = showAllOnOpen || searchQuery === '' || exactMatch;
+
+  const filteredOptions = useMemo(() => {
+    if (shouldShowAll) return allOptions;
+    return allOptions.filter((opt) => opt.searchKey.includes(searchQuery));
+  }, [allOptions, searchQuery, shouldShowAll]);
+
+  const currentGroupOptions = useMemo(
+    () => filteredOptions.filter((opt) => opt.group === 'current'),
+    [filteredOptions]
+  );
+  const otherGroupOptions = useMemo(
+    () => filteredOptions.filter((opt) => opt.group === 'other'),
+    [filteredOptions]
+  );
+
+  // Ordered flat list matching visual render order for keyboard Arrow/Enter navigation
+  const flatVisibleOptions = useMemo(
+    () => [...currentGroupOptions, ...otherGroupOptions],
+    [currentGroupOptions, otherGroupOptions]
+  );
+
+  useEffect(() => {
+    setHighlightedIndex(-1);
+  }, [isOpen, normalizedQuery, selectedBodyPart]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDownOutside = (ev: PointerEvent) => {
+      if (!(ev.target instanceof Node)) return;
+      if (containerRef.current && !containerRef.current.contains(ev.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
+    };
+  }, [isOpen]);
+
+  const commitSelection = (name: string, bodyPart: BodyPartId) => {
+    onSelectOption(name, bodyPart);
+    setIsOpen(false);
+    setShowAllOnOpen(false);
+    setHighlightedIndex(-1);
+  };
+
+  const handleInputKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>) => {
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        setShowAllOnOpen(true);
+        setHighlightedIndex(flatVisibleOptions.length > 0 ? 0 : -1);
+        return;
+      }
+      if (flatVisibleOptions.length > 0) {
+        setHighlightedIndex((prev) => (prev + 1) % flatVisibleOptions.length);
+      }
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        setShowAllOnOpen(true);
+        setHighlightedIndex(flatVisibleOptions.length > 0 ? flatVisibleOptions.length - 1 : -1);
+        return;
+      }
+      if (flatVisibleOptions.length > 0) {
+        setHighlightedIndex((prev) => (prev <= 0 ? flatVisibleOptions.length - 1 : prev - 1));
+      }
+    } else if (ev.key === 'Enter') {
+      if (!ev.nativeEvent.isComposing && isOpen && highlightedIndex >= 0 && flatVisibleOptions[highlightedIndex]) {
+        ev.preventDefault();
+        const targetOpt = flatVisibleOptions[highlightedIndex];
+        commitSelection(targetOpt.name, targetOpt.bodyPart);
+      }
+    } else if (ev.key === 'Escape') {
+      if (isOpen) {
+        ev.preventDefault();
+        setIsOpen(false);
+      }
+    } else if (ev.key === 'Tab') {
+      setIsOpen(false);
+    }
+  };
+
+  const selectedPartLabel = BODY_PART_MAP[selectedBodyPart]?.label || '';
+  const activeOptionId =
+    isOpen && highlightedIndex >= 0 && flatVisibleOptions[highlightedIndex]
+      ? `${optionIdPrefix}-opt-${highlightedIndex}`
+      : undefined;
+
+  const renderOption = (opt: ExerciseOption, flatIdx: number) => {
+    const partMeta = BODY_PART_MAP[opt.bodyPart];
+    const isSelected = normalizedQuery !== '' && opt.normalized === normalizedQuery;
+    const isHighlighted = flatIdx === highlightedIndex;
+    const badgeLabel = opt.group === 'current' ? (opt.isPreset ? 'よく使う' : '履歴') : partMeta?.label || '';
+
+    return (
+      <button
+        key={`${opt.group}-${opt.normalized}`}
+        id={`${optionIdPrefix}-opt-${flatIdx}`}
+        type="button"
+        role="option"
+        aria-selected={isSelected}
+        className={`exercise-combo-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}`}
+        onMouseDown={(ev) => ev.preventDefault()}
+        onMouseEnter={() => setHighlightedIndex(flatIdx)}
+        onClick={() => commitSelection(opt.name, opt.bodyPart)}
+      >
+        <span className="exercise-combo-option-main">
+          <span className="part-dot" style={{ background: partMeta ? partMeta.color : '#64748b' }} />
+          <span className="exercise-combo-option-name">{opt.name}</span>
+        </span>
+        <span className="exercise-combo-option-meta">
+          {badgeLabel ? <span className="exercise-combo-badge">{badgeLabel}</span> : null}
+          {isSelected ? (
+            <span className="exercise-combo-check" aria-hidden="true">
+              <CheckIcon />
+            </span>
+          ) : null}
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div ref={containerRef} className={`exercise-combobox-wrap${isOpen ? ' is-open' : ''}`}>
+      <div className="exercise-combobox-box">
+        <input
+          ref={inputRef}
+          id="inputExercise"
+          type="text"
+          className="exercise-combobox-input"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={isOpen}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          placeholder="例：ベンチプレス（入力・候補から選択）"
+          autoComplete="off"
+          required
+          value={value}
+          onFocus={() => {
+            setIsOpen(true);
+            setShowAllOnOpen(true);
+          }}
+          onClick={() => {
+            if (!isOpen) {
+              setIsOpen(true);
+              setShowAllOnOpen(true);
+            }
+          }}
+          onKeyDown={handleInputKeyDown}
+          onChange={(ev) => {
+            onChange(ev.target.value);
+            setIsOpen(true);
+            setShowAllOnOpen(false);
+          }}
+        />
+        {value.trim() !== '' ? (
+          <button
+            type="button"
+            id="exerciseComboboxClearBtn"
+            className="exercise-combo-clear-btn"
+            aria-label="種目名をクリア"
+            title="クリア"
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => {
+              onChange('');
+              setIsOpen(true);
+              setShowAllOnOpen(true);
+              inputRef.current?.focus();
+            }}
+          >
+            ×
+          </button>
+        ) : null}
+        <button
+          type="button"
+          id="exerciseComboboxToggleBtn"
+          className={`exercise-combo-toggle-btn${isOpen ? ' is-open' : ''}`}
+          aria-label={isOpen ? '種目候補を閉じる' : '種目候補から選ぶ'}
+          aria-expanded={isOpen}
+          aria-controls={listboxId}
+          onMouseDown={(ev) => ev.preventDefault()}
+          onClick={() => {
+            setIsOpen((prev) => {
+              const next = !prev;
+              if (next) setShowAllOnOpen(true);
+              return next;
+            });
+            inputRef.current?.focus();
+          }}
+        >
+          <span className="exercise-combo-toggle-label">候補</span>
+          <span className="exercise-combo-toggle-icon" aria-hidden="true">
+            <ChevronDownIcon />
+          </span>
+        </button>
+      </div>
+
+      {isOpen ? (
+        <div id={listboxId} className="exercise-combobox-menu" role="listbox" aria-label="種目候補">
+          {flatVisibleOptions.length === 0 ? (
+            <button
+              type="button"
+              className="exercise-combo-empty-btn"
+              onMouseDown={(ev) => ev.preventDefault()}
+              onClick={() => {
+                setIsOpen(false);
+                inputRef.current?.focus();
+              }}
+            >
+              {value.trim()
+                ? `「${value.trim()}」を新しい種目として入力`
+                : '候補がありません。そのまま種目名を入力できます'}
+            </button>
+          ) : (
+            <>
+              {currentGroupOptions.length > 0 ? (
+                <div className="exercise-combo-group">
+                  <div className="exercise-combo-group-label">{selectedPartLabel}の種目</div>
+                  {currentGroupOptions.map((opt, idx) => renderOption(opt, idx))}
+                </div>
+              ) : null}
+              {otherGroupOptions.length > 0 ? (
+                <div className="exercise-combo-group">
+                  <div className="exercise-combo-group-label">他の部位の種目</div>
+                  {otherGroupOptions.map((opt, idx) => renderOption(opt, currentGroupOptions.length + idx))}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
