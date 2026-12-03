@@ -138,7 +138,7 @@
     const groupedByDate = [];
     const byDateMap = new Map();
     for (const w of filtered) {
-      const dateKey = typeof w.date === 'string' ? w.date : '';
+      const dateKey = typeof w.date === 'string' ? w.date.trim() : '';
       let list = byDateMap.get(dateKey);
       if (!list) {
         list = [];

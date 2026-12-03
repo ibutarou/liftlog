@@ -71,6 +71,7 @@
     tickIntervalMs: 200,
     flashDurationMs: 950,
     autoHideDelayMs: 2200,
+    warningThresholdSec: 10,
     vibratePattern: [220, 100, 220, 100, 320],
   };
 
@@ -94,7 +95,7 @@
   };
 
   const UI_TIMING = {
-    toastDurationMs: 3600,
+    toastDurationMs: 3800,
     resizeDebounceMs: 120,
   };
 

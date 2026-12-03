@@ -58,13 +58,93 @@
     };
   }
 
+  /**
+   * Computes a well-padded Y-axis scale for the growth chart so small variations do not look exaggerated.
+   */
+  function computeGrowthYAxisScale(values, isOneRM = true) {
+    const nums = (Array.isArray(values) ? values : [])
+      .map((v) => Number(v))
+      .filter((v) => Number.isFinite(v) && v >= 0);
+
+    if (nums.length === 0) {
+      return computeNiceTicks(0, isOneRM ? 40 : 400, 5);
+    }
+
+    const rawMin = Math.min(...nums);
+    const rawMax = Math.max(...nums);
+    if (rawMax <= 0) {
+      return computeNiceTicks(0, isOneRM ? 40 : 400, 5);
+    }
+
+    const actualRange = rawMax - rawMin;
+    const minSpan = Math.max(isOneRM ? 15 : 300, rawMax * 0.25);
+
+    let lo;
+    let hi;
+    if (actualRange < minSpan) {
+      const mid = (rawMin + rawMax) / 2;
+      lo = Math.max(0, mid - minSpan / 2);
+      hi = Math.max(mid + minSpan / 2, rawMax + minSpan * 0.15);
+      if (lo <= rawMax * 0.2) {
+        lo = 0;
+      }
+    } else {
+      const pad = actualRange * 0.18;
+      lo = rawMin <= rawMax * 0.3 ? 0 : Math.max(0, rawMin - pad);
+      hi = rawMax + pad;
+    }
+
+    return computeNiceTicks(lo, hi, 5);
+  }
+
+  /**
+   * Formats X-axis labels cleanly, appending (1), (2) suffixes only if duplicate dates exist.
+   */
+  function buildGrowthXAxisLabels(entries) {
+    const list = Array.isArray(entries) ? entries : [];
+    const totals = new Map();
+    for (const e of list) {
+      const key = e && typeof e.date === 'string' ? e.date.trim() : '';
+      totals.set(key, (totals.get(key) || 0) + 1);
+    }
+    const seen = new Map();
+    return list.map((e) => {
+      const key = e && typeof e.date === 'string' ? e.date.trim() : '';
+      const base = formatShortDate(key);
+      if ((totals.get(key) || 0) <= 1) {
+        return base;
+      }
+      const nextCount = (seen.get(key) || 0) + 1;
+      seen.set(key, nextCount);
+      return `${base} (${nextCount})`;
+    });
+  }
+
   function positionFloatingTooltip(container, tooltipEl, anchorXRatio, anchorYRatio) {
     const rect = container.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const leftPct = Math.min(82, Math.max(18, anchorXRatio * 100));
-    const topPct = Math.max(8, Math.min(72, anchorYRatio * 100 - 8));
-    tooltipEl.style.left = `${leftPct}%`;
-    tooltipEl.style.top = `${topPct}%`;
+    const tipW = tooltipEl.offsetWidth || 200;
+    const tipH = tooltipEl.offsetHeight || 80;
+    const padX = 8;
+    const halfW = Math.min(tipW / 2, Math.max(0, rect.width / 2 - padX));
+    const anchorX = anchorXRatio * rect.width;
+    const anchorY = anchorYRatio * rect.height;
+
+    const minCenter = halfW + padX;
+    const maxCenter = Math.max(minCenter, rect.width - halfW - padX);
+    const leftPx = Math.min(maxCenter, Math.max(minCenter, anchorX));
+
+    if (anchorY - tipH - 14 < 4) {
+      tooltipEl.classList.add('is-below');
+      const topPx = Math.max(4, Math.min(rect.height - tipH - 4, anchorY + 16));
+      tooltipEl.style.left = `${leftPx.toFixed(1)}px`;
+      tooltipEl.style.top = `${topPx.toFixed(1)}px`;
+    } else {
+      tooltipEl.classList.remove('is-below');
+      const topPx = Math.max(tipH + 6, Math.min(rect.height - 8, anchorY - 12));
+      tooltipEl.style.left = `${leftPx.toFixed(1)}px`;
+      tooltipEl.style.top = `${topPx.toFixed(1)}px`;
+    }
   }
 
   /**
@@ -121,10 +201,7 @@
 
     const isOneRM = metric === 'oneRM';
     const values = entries.map((e) => (isOneRM ? e.oneRM : e.volume));
-    const rawMin = Math.min(...values);
-    const rawMax = Math.max(...values);
-    const padding = rawMax === rawMin ? Math.max(5, rawMax * 0.15) : (rawMax - rawMin) * 0.14;
-    const { min, max, ticks } = computeNiceTicks(Math.max(0, rawMin - padding), rawMax + padding, 5);
+    const { min, max, ticks } = computeGrowthYAxisScale(values, isOneRM);
 
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const containerWidth = container.clientWidth || 0;
@@ -146,12 +223,14 @@
       return margin.top + plotH - ratio * plotH;
     };
 
+    const xLabels = buildGrowthXAxisLabels(entries);
     const points = entries.map((entry, idx) => {
       const val = isOneRM ? entry.oneRM : entry.volume;
       const isPR = isOneRM ? entry.isOneRMPR : entry.isVolumePR;
       return {
         idx,
         entry,
+        label: xLabels[idx] || formatShortDate(entry.date),
         val,
         isPR,
         x: xOf(idx),
@@ -181,10 +260,16 @@
       .join('');
 
     const labelStep = Math.max(1, Math.ceil(points.length / maxLabels));
+    const minLastGap = Math.max(1, Math.floor(labelStep * 0.6));
     const xLabelsSvg = points
-      .filter((p, idx) => idx === 0 || idx === points.length - 1 || idx % labelStep === 0)
+      .filter(
+        (p, idx) =>
+          idx === 0 ||
+          idx === points.length - 1 ||
+          (idx % labelStep === 0 && points.length - 1 - idx >= minLastGap)
+      )
       .map((p) => {
-        return `<text x="${p.x.toFixed(1)}" y="${H - (isCompact ? 8 : 12)}" text-anchor="middle" class="chart-axis-text">${escapeHtml(formatShortDate(p.entry.date))}</text>`;
+        return `<text x="${p.x.toFixed(1)}" y="${H - (isCompact ? 8 : 12)}" text-anchor="middle" class="chart-axis-text">${escapeHtml(p.label)}</text>`;
       })
       .join('');
 
@@ -204,8 +289,9 @@
           <g class="chart-point-group" data-point-idx="${p.idx}" tabindex="0" role="button" aria-label="${escapeHtml(p.entry.date)} ${escapeHtml(formatNumber(p.val))}${isOneRM ? 'kg' : 'kgボリューム'}">
             ${prRing}
             ${singleValueLabel}
-            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="16" fill="transparent" class="chart-hit-area" />
-            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.isPR ? 6 : 4.5}" fill="${fill}" stroke="${stroke}" stroke-width="2" class="chart-dot" />
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="22" fill="transparent" class="chart-hit-area" />
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="10.5" fill="none" stroke="${fill}" stroke-width="2" class="chart-active-ring" />
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.isPR ? 6.5 : 5}" fill="${fill}" stroke="${stroke}" stroke-width="2" class="chart-dot" />
           </g>
         `;
       })
@@ -242,17 +328,27 @@
     const wrap = container.querySelector('.svg-chart-wrap');
     const tooltip = container.querySelector('.chart-tooltip');
     const pointGroups = container.querySelectorAll('.chart-point-group');
+    let selectedIdx = null;
+
+    function syncSelectedPointClasses() {
+      pointGroups.forEach((group) => {
+        const idx = Number(group.getAttribute('data-point-idx'));
+        group.classList.toggle('is-selected', idx === selectedIdx);
+      });
+    }
 
     function showTooltip(pt) {
       const e = pt.entry;
       const prTag = pt.isPR ? '<span class="tooltip-pr">★ 自己ベスト更新</span>' : '';
+      const aggCount = e.isMultiWeight && Array.isArray(e.setDetails) ? e.setDetails.length : 0;
+      const aggTag = aggCount > 1 ? `<span class="tooltip-agg-tag">同日${aggCount}件集計</span>` : '';
       const formatWeightLabel = (w) => (Number(w) === 0 ? '自重' : `${formatNumber(w)}kg`);
       const specText =
         e.isMultiWeight && Array.isArray(e.setDetails) && e.setDetails.length > 0
           ? `${e.setDetails.map((s) => `${formatWeightLabel(s.weight)}×${s.reps}×${s.sets}`).join(' / ')}（計${e.sets}セット）`
           : `${formatWeightLabel(e.weight)} × ${e.reps}回 × ${e.sets}セット`;
       tooltip.innerHTML = `
-        <div class="tooltip-date">${escapeHtml(e.date)} ${prTag}</div>
+        <div class="tooltip-date"><span>${escapeHtml(e.date)}</span>${aggTag}${prTag}</div>
         <div class="tooltip-spec">${escapeHtml(specText)}</div>
         <div class="tooltip-metrics">
           <span>推定1RM: <strong>${escapeHtml(formatNumber(e.oneRM))}kg</strong></span>
@@ -274,10 +370,30 @@
 
       group.addEventListener('mouseenter', () => showTooltip(pt));
       group.addEventListener('focus', () => showTooltip(pt));
-      group.addEventListener('mouseleave', hideTooltip);
-      group.addEventListener('blur', hideTooltip);
+      group.addEventListener('mouseleave', () => {
+        if (selectedIdx !== null && points[selectedIdx]) {
+          showTooltip(points[selectedIdx]);
+        } else {
+          hideTooltip();
+        }
+      });
+      group.addEventListener('blur', () => {
+        if (selectedIdx !== null && points[selectedIdx]) {
+          showTooltip(points[selectedIdx]);
+        } else {
+          hideTooltip();
+        }
+      });
       group.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (selectedIdx === pt.idx && !tooltip.hidden) {
+          selectedIdx = null;
+          syncSelectedPointClasses();
+          hideTooltip();
+          return;
+        }
+        selectedIdx = pt.idx;
+        syncSelectedPointClasses();
         showTooltip(pt);
         if (typeof onSelectPoint === 'function') {
           onSelectPoint(pt.entry);
@@ -287,6 +403,8 @@
 
     wrap.addEventListener('click', (ev) => {
       if (!ev.target.closest('.chart-point-group')) {
+        selectedIdx = null;
+        syncSelectedPointClasses();
         hideTooltip();
       }
     });
@@ -507,6 +625,8 @@
 
   const api = {
     computeGrowthChartLayout,
+    computeGrowthYAxisScale,
+    buildGrowthXAxisLabels,
     renderGrowthChart,
     renderRadarChart,
     renderBarChart,
