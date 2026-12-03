@@ -1,7 +1,0 @@
-{
-  "functions": {
-    "server.mjs": {
-      "includeFiles": "{index.html,styles.css,manifest.webmanifest,icons/**,src/**}"
-    }
-  }
-}

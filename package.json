@@ -1,10 +1,27 @@
 {
   "name": "machomemo-training-app",
-  "version": "1.0.0",
-  "description": "シンプルな筋トレ管理Webアプリ（日々の記録・成長可視化・部位バランス分析）",
+  "version": "2.0.0",
+  "description": "シンプルな筋トレ管理Webアプリ（Next.js + TypeScript / 日々の記録・成長可視化・部位バランス分析）",
   "private": true,
   "scripts": {
-    "start": "node server.mjs",
-    "test": "node --test tests/*.test.js tests/*.test.mjs"
+    "dev": "next dev",
+    "build": "next build --webpack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
