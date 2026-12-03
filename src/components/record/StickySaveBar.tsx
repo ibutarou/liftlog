@@ -9,6 +9,7 @@ interface StickySaveBarProps {
   editingId: string | null;
   realtimeError: string;
   onFinish: () => void;
+  inert?: boolean;
 }
 
 export function StickySaveBar({
@@ -18,9 +19,15 @@ export function StickySaveBar({
   editingId,
   realtimeError,
   onFinish,
+  inert = false,
 }: StickySaveBarProps) {
   return (
-    <div id="realtimeSaveBar" className="rt-sticky-save-bar">
+    <div
+      id="realtimeSaveBar"
+      className="rt-sticky-save-bar"
+      aria-hidden={inert ? true : undefined}
+      {...(inert ? { inert: true as unknown as boolean } : {})}
+    >
       <p id="realtimeError" className="form-error rt-sticky-error" hidden={!realtimeError}>
         {realtimeError}
       </p>

@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef } from 'react';
 import { EmptyDumbbellIcon, TimerIcon } from '@/components/icons/UiIcons';
 import { ExerciseCombobox } from '@/components/record/ExerciseCombobox';
 import { RealtimeSetRow } from '@/components/record/RealtimeSetRow';
-import { StickySaveBar } from '@/components/record/StickySaveBar';
 import {
   calculateBodyPartStats,
   calculateVolume,
@@ -44,7 +43,6 @@ interface RecordViewProps {
   activeWeightIdx: number | null;
   setActiveWeightIdx: (idx: number | null) => void;
   editingId: string | null;
-  realtimeError: string;
   prevSession: PreviousSessionResult | null;
   progressStats: {
     completedCount: number;
@@ -67,7 +65,6 @@ interface RecordViewProps {
   onToggleCompleted: (idx: number) => void;
   onRemoveSet: (idx: number) => void;
   onAddSet: () => void;
-  onFinish: () => void;
   onCancelEdit: () => void;
   onStartEditWorkout: (id: string) => void;
 }
@@ -94,7 +91,6 @@ export function RecordView({
   activeWeightIdx,
   setActiveWeightIdx,
   editingId,
-  realtimeError,
   prevSession,
   progressStats,
   inputExerciseRef,
@@ -112,7 +108,6 @@ export function RecordView({
   onToggleCompleted,
   onRemoveSet,
   onAddSet,
-  onFinish,
   onCancelEdit,
   onStartEditWorkout,
 }: RecordViewProps) {
@@ -510,15 +505,6 @@ export function RecordView({
           </div>
         </aside>
       </div>
-
-      <StickySaveBar
-        completedCount={progressStats.completedCount}
-        totalCount={progressStats.totalCount}
-        completedVolume={progressStats.completedVolume}
-        editingId={editingId}
-        realtimeError={realtimeError}
-        onFinish={onFinish}
-      />
     </section>
   );
 }

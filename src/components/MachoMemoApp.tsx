@@ -13,6 +13,7 @@ import { SettingsModal } from '@/components/overlays/SettingsModal';
 import { ToastContainer } from '@/components/overlays/ToastContainer';
 import { TutorialOverlay } from '@/components/overlays/TutorialOverlay';
 import { RecordView } from '@/components/record/RecordView';
+import { StickySaveBar } from '@/components/record/StickySaveBar';
 import { IntervalTimerDock } from '@/components/timer/IntervalTimerDock';
 import { useConfirmModal } from '@/hooks/useConfirmModal';
 import { useIntervalTimer } from '@/hooks/useIntervalTimer';
@@ -514,7 +515,6 @@ export function MachoMemoApp() {
             activeWeightIdx={recordCtrl.activeWeightIdx}
             setActiveWeightIdx={recordCtrl.setActiveWeightIdx}
             editingId={recordCtrl.editingId}
-            realtimeError={recordCtrl.realtimeError}
             prevSession={recordCtrl.prevSession}
             progressStats={recordCtrl.progressStats}
             inputExerciseRef={recordCtrl.inputExerciseRef}
@@ -532,7 +532,6 @@ export function MachoMemoApp() {
             onToggleCompleted={recordCtrl.toggleSetCompleted}
             onRemoveSet={recordCtrl.removeSetRow}
             onAddSet={recordCtrl.addSetRow}
-            onFinish={recordCtrl.handleFinishWorkout}
             onCancelEdit={() => recordCtrl.resetFormToCreateMode(false)}
             onStartEditWorkout={recordCtrl.startEditWorkout}
           />
@@ -592,6 +591,18 @@ export function MachoMemoApp() {
           />
         </div>
       </main>
+
+      {activeTab === 'record' ? (
+        <StickySaveBar
+          completedCount={recordCtrl.progressStats.completedCount}
+          totalCount={recordCtrl.progressStats.totalCount}
+          completedVolume={recordCtrl.progressStats.completedVolume}
+          editingId={recordCtrl.editingId}
+          realtimeError={recordCtrl.realtimeError}
+          onFinish={recordCtrl.handleFinishWorkout}
+          inert={isAnyModalOpen}
+        />
+      ) : null}
 
       <IntervalTimerDock
         timer={timerCtrl.timer}

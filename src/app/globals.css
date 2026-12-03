@@ -140,6 +140,8 @@
 
 html,
 body {
+  width: 100%;
+  max-width: 100%;
   margin: 0;
   padding: 0;
   background: var(--bg);
@@ -190,13 +192,18 @@ button {
   position: sticky;
   top: 0;
   z-index: 30;
+  width: 100%;
+  max-width: 100%;
   background: var(--header-bg);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
+  overflow-x: clip;
 }
 
 .header-inner {
+  width: 100%;
   max-width: 1120px;
+  min-width: 0;
   margin: 0 auto;
   padding: 12px 20px;
   display: flex;
@@ -267,6 +274,7 @@ button {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -284,6 +292,8 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .sample-badge {
@@ -333,7 +343,9 @@ button {
 
 /* Main container */
 .app-main {
+  width: 100%;
   max-width: 1120px;
+  min-width: 0;
   margin: 0 auto;
   padding: 20px 20px 64px;
   touch-action: pan-y;
@@ -364,12 +376,18 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
 .swipe-stage {
   position: relative;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .view-section {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .view-section.is-fade-in {
@@ -413,6 +431,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
 }
 
 .card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -467,12 +488,23 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   grid-template-columns: minmax(624px, 1.55fr) minmax(280px, 0.85fr);
   gap: 18px;
   align-items: start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.record-layout > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .record-side {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .field-group {
@@ -480,6 +512,15 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   flex-direction: column;
   gap: 6px;
   margin-bottom: 14px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+#workoutForm {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .field-label {
@@ -527,14 +568,23 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   flex-wrap: wrap;
 }
 
+.form-card-header > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .form-header-controls {
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
+  flex-wrap: wrap;
   flex-shrink: 0;
 }
 
 .header-date-input {
+  max-width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding: 6px 10px;
   border: 1px solid var(--border);
@@ -564,6 +614,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
 
 .exercise-combobox-wrap {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .exercise-combobox-box {
@@ -571,6 +624,8 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   align-items: center;
   gap: 4px;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 3px 4px 3px 12px;
   border: 1px solid var(--border);
@@ -783,6 +838,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
 
 .preset-shortcuts-area {
   margin-top: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 /* Body part pills */
@@ -790,9 +848,14 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 7px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .part-pill {
+  min-width: 0;
+  max-width: 100%;
   min-height: 40px;
   border: 1px solid transparent;
   background: var(--surface-subtle);
@@ -806,6 +869,7 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   gap: 6px;
   padding: 6px 8px;
   white-space: nowrap;
+  overflow: hidden;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -838,9 +902,13 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 2px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .chip-btn {
+  max-width: 100%;
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   color: var(--text-muted);
@@ -868,17 +936,25 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
   margin-top: 0;
   margin-bottom: 6px;
 }
 
 .preset-chips-label {
+  min-width: 0;
+  flex: 1 1 auto;
   font-size: 11.5px;
   font-weight: 700;
   color: var(--text-soft);
 }
 
 .preset-edit-toggle {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 11.5px;
   font-weight: 700;
   color: var(--primary-soft-text);
@@ -2767,7 +2843,7 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
 /* Responsive adjustments */
 @media (max-width: 1120px) {
   .record-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2779,7 +2855,7 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
 
 @media (max-width: 960px) {
   .history-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .history-calendar-card {
@@ -2790,7 +2866,7 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
 @media (max-width: 880px) {
   .record-layout,
   .balance-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2800,31 +2876,32 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   }
 
   .header-inner {
-    padding: 10px 14px;
+    padding: 10px 12px;
+    gap: 8px;
   }
 
   .app-main {
-    padding: 14px 12px calc(84px + env(safe-area-inset-bottom));
+    padding: 14px max(12px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
 
   body.is-record-tab .app-main {
-    padding-bottom: calc(168px + env(safe-area-inset-bottom));
+    padding-bottom: calc(196px + env(safe-area-inset-bottom));
   }
 
   body.has-timer-dock .app-main {
-    padding-bottom: calc(220px + env(safe-area-inset-bottom));
+    padding-bottom: calc(240px + env(safe-area-inset-bottom));
   }
 
   body.has-timer-dock.has-timer-compact .app-main {
-    padding-bottom: calc(136px + env(safe-area-inset-bottom));
+    padding-bottom: calc(156px + env(safe-area-inset-bottom));
   }
 
   body.is-record-tab.has-timer-dock .app-main {
-    padding-bottom: calc(368px + env(safe-area-inset-bottom));
+    padding-bottom: calc(388px + env(safe-area-inset-bottom));
   }
 
   body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
-    padding-bottom: calc(210px + env(safe-area-inset-bottom));
+    padding-bottom: calc(236px + env(safe-area-inset-bottom));
   }
 
   .card {
@@ -2839,7 +2916,7 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   .kpi-grid,
   .balance-summary-strip,
   .quick-summary-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .history-item-card {
@@ -2876,6 +2953,7 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
     gap: 2px;
     font-size: 11px;
     font-weight: 700;
+    line-height: 1.2;
     color: var(--text-soft);
     border-radius: 10px;
   }
@@ -2956,6 +3034,11 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
     min-height: 44px;
   }
 
+  .header-date-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
   .exercise-combobox-input {
     font-size: 16px;
   }
@@ -2977,7 +3060,15 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
 
   .part-pill {
     min-height: 44px;
-    font-size: 13.5px;
+    font-size: 13px;
+    padding: 6px 6px;
+    gap: 5px;
+  }
+
+  .preset-edit-toggle {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 12.5px;
   }
 
   .chip-btn {
@@ -3005,6 +3096,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .rt-prev-bar {
@@ -3013,6 +3107,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 9px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -3046,6 +3143,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .rt-progress-summary {
@@ -3071,6 +3171,8 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .rt-use-timer-btn {
@@ -3145,6 +3247,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
 }
 
 .rt-sets-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-subtle);
@@ -3173,6 +3278,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .rt-set-row {
@@ -3313,6 +3421,9 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -4048,18 +4159,33 @@ body.is-record-tab.has-timer-dock .timer-dock {
   .rt-sticky-save-bar {
     left: 0;
     right: 0;
-    bottom: calc(61px + env(safe-area-inset-bottom));
+    bottom: calc(62px + env(safe-area-inset-bottom));
     transform: none;
     width: 100%;
+    max-width: 100%;
     border-radius: 14px 14px 0 0;
     border-left: none;
     border-right: none;
     border-bottom: none;
-    padding: 9px 12px;
+    padding: 9px max(12px, env(safe-area-inset-right)) 9px max(12px, env(safe-area-inset-left));
+  }
+
+  .rt-sticky-save-inner {
+    width: 100%;
+    min-width: 0;
+    gap: 10px;
+  }
+
+  .rt-sticky-save-meta {
+    min-width: 0;
+    flex-shrink: 1;
+    gap: 6px;
+    font-size: 12.5px;
   }
 
   .rt-save-btn {
     max-width: 220px;
+    min-width: 0;
     min-height: 44px;
     padding: 0 14px;
     font-size: 14px;
@@ -4080,9 +4206,10 @@ body.is-record-tab.has-timer-dock .timer-dock {
 
   .timer-dock.is-compact {
     left: auto;
-    right: 12px;
+    right: max(12px, env(safe-area-inset-right));
     bottom: calc(70px + env(safe-area-inset-bottom));
     width: auto;
+    max-width: calc(100vw - 24px);
     border-left-width: 1px;
     border-right-width: 1px;
     border-bottom-width: 1px;
@@ -4097,7 +4224,7 @@ body.is-record-tab.has-timer-dock .timer-dock {
   }
 
   body.is-record-tab.has-timer-dock .timer-dock.is-compact {
-    bottom: calc(136px + env(safe-area-inset-bottom));
+    bottom: calc(134px + env(safe-area-inset-bottom));
     border-left-width: 1px;
     border-right-width: 1px;
     border-bottom-width: 1px;
@@ -4215,7 +4342,10 @@ body.is-record-tab.has-timer-dock .timer-dock {
   }
 
   .rt-set-row {
-    grid-template-columns: 28px minmax(0, 1fr) 44px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    grid-template-columns: 28px minmax(0, 1fr) 52px;
     grid-template-rows: auto;
     gap: 8px;
     padding: 10px;
@@ -4251,11 +4381,11 @@ body.is-record-tab.has-timer-dock .timer-dock {
   }
 
   .rt-weight-wrap .rt-stepper {
-    grid-template-columns: 50px minmax(0, 1fr) 50px;
+    grid-template-columns: 46px minmax(0, 1fr) 46px;
   }
 
   .rt-weight-wrap .rt-step-btn {
-    min-width: 50px;
+    min-width: 46px;
     min-height: 44px;
     font-size: 18px;
   }
@@ -4281,17 +4411,21 @@ body.is-record-tab.has-timer-dock .timer-dock {
     font-size: 13px;
   }
 
+  .rt-fine-btn.is-bodyweight {
+    font-size: 11px;
+  }
+
   .rt-reps-wrap {
     grid-row: 4;
     grid-column: 1 / 3;
   }
 
   .rt-reps-wrap .rt-stepper {
-    grid-template-columns: 46px minmax(0, 1fr) 46px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
   }
 
   .rt-reps-wrap .rt-step-btn {
-    min-width: 46px;
+    min-width: 44px;
     min-height: 44px;
     font-size: 18px;
   }
@@ -4465,9 +4599,26 @@ body.is-record-tab.has-timer-dock .timer-dock {
     display: none;
   }
 
+  .header-actions {
+    gap: 6px;
+  }
+
   .sample-badge {
-    padding: 3px 8px;
+    padding: 3px 7px;
     font-size: 10px;
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .part-pill {
+    font-size: 12.5px;
+    padding: 6px 4px;
+    gap: 4px;
   }
 
   .btn-ghost-sm,
