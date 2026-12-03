@@ -145,13 +145,33 @@
       if (els.timerProgressFill) {
         els.timerProgressFill.style.width = `${(ratio * 100).toFixed(1)}%`;
       }
+      if (els.timerProgressTrack) {
+        els.timerProgressTrack.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+      }
 
       const isRunning = state.timer.status === 'running';
       const isFinished = state.timer.status === 'finished';
+      const warningThresholdSec = TIMER_CONFIG.warningThresholdSec || 10;
+      const isWarning =
+        (state.timer.status === 'running' || state.timer.status === 'paused') &&
+        remSec > 0 &&
+        remSec <= warningThresholdSec;
 
       els.intervalTimerBar.classList.toggle('is-running', isRunning);
+      els.intervalTimerBar.classList.toggle('is-warning', isWarning);
       els.intervalTimerBar.classList.toggle('is-finished', isFinished);
       els.intervalTimerBar.classList.toggle('is-presets-open', Boolean(state.timer.expandedMobile));
+      document.body.classList.toggle(
+        'has-timer-presets-open',
+        isVisible && Boolean(state.timer.expandedMobile)
+      );
+
+      if (els.timerWarningBadge) {
+        els.timerWarningBadge.hidden = !isWarning || isFinished;
+        if (isWarning && !isFinished) {
+          els.timerWarningBadge.textContent = `あと${remSec}秒`;
+        }
+      }
 
       if (els.timerFinishedBadge) {
         els.timerFinishedBadge.hidden = !isFinished;

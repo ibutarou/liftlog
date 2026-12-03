@@ -36,7 +36,11 @@ const {
   adjustTimerState,
 } = require('../src/calculations.js');
 const { createSampleWorkouts } = require('../src/sampleData.js');
-const { computeGrowthChartLayout } = require('../src/charts.js');
+const {
+  computeGrowthChartLayout,
+  computeGrowthYAxisScale,
+  buildGrowthXAxisLabels,
+} = require('../src/charts.js');
 
 test('calculateOneRM calculates weight * (1 + reps / 30) rounded to 1 decimal', () => {
   assert.equal(calculateOneRM(60, 10), 80);
@@ -740,10 +744,11 @@ test('Constants expose centralized app configuration and calculations guard agai
 
   assert.deepEqual(Constants.TAB_ORDER, ['record', 'growth', 'balance', 'history']);
   assert.equal(Constants.TIMER_CONFIG.defaultDurationSec, 90);
+  assert.equal(Constants.TIMER_CONFIG.warningThresholdSec, 10);
   assert.equal(Constants.REALTIME_CONFIG.defaultSetCount, 3);
   assert.equal(Constants.REALTIME_CONFIG.maxSets, 30);
   assert.equal(Constants.SWIPE_CONFIG.minDistancePx, 42);
-  assert.equal(Constants.UI_TIMING.toastDurationMs, 3600);
+  assert.equal(Constants.UI_TIMING.toastDurationMs, 3800);
 
   // Impossible calendar dates must produce Invalid Date instead of rolling forward
   assert.ok(Number.isNaN(parseLocalDate('2026-02-31').getTime()));
@@ -978,4 +983,38 @@ test('computeWeightSliderBounds preserves exact current weight including non-2.5
   const half61_5 = computeWeightSliderBounds('61.5');
   assert.equal(half61_5.value, 61.5);
   assert.equal(half61_5.step, 0.5);
+});
+
+test('computeGrowthYAxisScale adds sensible headroom and prevents narrow-diff exaggeration', () => {
+  const narrowScale = computeGrowthYAxisScale([80, 81], true);
+  assert.ok(narrowScale.max - narrowScale.min >= 20, 'Should expand narrow 1kg diff to >= 20kg span');
+  assert.ok(narrowScale.min <= 80 && narrowScale.max >= 81);
+  assert.ok(narrowScale.max >= 85, 'Should keep headroom above max');
+
+  const wideScale = computeGrowthYAxisScale([60, 100], true);
+  assert.ok(wideScale.min <= 60 && wideScale.max >= 100);
+  assert.ok(wideScale.ticks.length >= 3);
+
+  const singleScale = computeGrowthYAxisScale([80], true);
+  assert.ok(singleScale.min < 80 && singleScale.max > 80);
+
+  const bodyweightScale = computeGrowthYAxisScale([0, 0], false);
+  assert.equal(bodyweightScale.min, 0);
+  assert.ok(bodyweightScale.max >= 300);
+});
+
+test('buildGrowthXAxisLabels distinguishes duplicate dates cleanly and keeps unique dates short', () => {
+  const uniqueLabels = buildGrowthXAxisLabels([
+    { date: '2026-11-28' },
+    { date: '2026-12-01' },
+    { date: '2026-12-02' },
+  ]);
+  assert.deepEqual(uniqueLabels, ['11/28', '12/1', '12/2']);
+
+  const duplicateLabels = buildGrowthXAxisLabels([
+    { date: '2026-12-01' },
+    { date: '2026-12-02' },
+    { date: '2026-12-02' },
+  ]);
+  assert.deepEqual(duplicateLabels, ['12/1', '12/2 (1)', '12/2 (2)']);
 });

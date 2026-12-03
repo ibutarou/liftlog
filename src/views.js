@@ -336,8 +336,11 @@
         new Date()
       );
 
+      const activePart = state.historyPartFilter !== 'all' ? BODY_PART_MAP[state.historyPartFilter] : null;
       els.calMonthLabel.textContent = cal.monthLabel;
-      els.calMonthSummary.textContent = `実施 ${cal.trainedDaysCount}日 ・ ${cal.monthTotalSets} set`;
+      els.calMonthSummary.textContent = activePart
+        ? `${cal.monthLabel}の集計（当月・${activePart.label}）：実施 ${cal.trainedDaysCount}日 ・ ${cal.monthTotalSets} set`
+        : `${cal.monthLabel}の集計（当月分）：実施 ${cal.trainedDaysCount}日 ・ ${cal.monthTotalSets} set`;
 
       els.historyCalendarGrid.innerHTML = cal.cells
         .map((cell) => {
