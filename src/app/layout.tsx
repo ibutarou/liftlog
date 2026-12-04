@@ -1,10 +1,47 @@
 import type { Metadata, Viewport } from 'next';
 import '@/app/globals.css';
 import { Analytics } from "@vercel/analytics/next"
+import {
+  getGoogleSiteVerification,
+  getSiteUrl,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_TITLE,
+} from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: 'マチョめも — シンプル筋トレ管理',
-  description: '日々の筋トレ記録・推定1RM成長グラフ・部位バランス分析をシンプルに管理できるWebアプリ',
+  metadataBase: new URL(getSiteUrl()),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'ja_JP',
+    url: '/',
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: '/icons/icon-512.png',
+        width: 512,
+        height: 512,
+        alt: SITE_NAME,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ['/icons/icon-512.png'],
+  },
+  verification: {
+    google: getGoogleSiteVerification(),
+  },
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
@@ -15,7 +52,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: 'マチョめも',
+    title: SITE_NAME,
     statusBarStyle: 'default',
   },
   other: {
