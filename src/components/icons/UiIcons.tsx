@@ -272,6 +272,27 @@ export function TimerIcon(): ReactElement {
   );
 }
 
+export function PlateDiscIcon(): ReactElement {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function EmptyDumbbellIcon(): ReactElement {
   return (
     <svg

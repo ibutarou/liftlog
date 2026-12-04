@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef } from 'react';
-import { EmptyDumbbellIcon, TimerIcon } from '@/components/icons/UiIcons';
+import { EmptyDumbbellIcon, PlateDiscIcon, TimerIcon } from '@/components/icons/UiIcons';
 import { ExerciseCombobox } from '@/components/record/ExerciseCombobox';
 import { RealtimeSetRow } from '@/components/record/RealtimeSetRow';
 import {
@@ -16,6 +16,7 @@ import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
 import type {
   BodyPartId,
   ExercisePresetsMap,
+  PlateCalculatorPrefs,
   PreviousSessionResult,
   RealtimeSetRow as RealtimeSetRowType,
   Workout,
@@ -26,6 +27,10 @@ interface RecordViewProps {
   skipAnimation?: boolean;
   presetModalOpen: boolean;
   presetToggleBtnRef: React.RefObject<HTMLButtonElement | null>;
+  plateCalcOpen: boolean;
+  plateCalcBtnRef: React.RefObject<HTMLButtonElement | null>;
+  platePrefs: PlateCalculatorPrefs;
+  onOpenPlateCalc: (setIdx?: number) => void;
   viewRef: (el: HTMLElement | null) => void;
   workouts: ReadonlyArray<Workout>;
   exercisePresets: ExercisePresetsMap;
@@ -74,6 +79,10 @@ export function RecordView({
   skipAnimation = false,
   presetModalOpen,
   presetToggleBtnRef,
+  plateCalcOpen,
+  plateCalcBtnRef,
+  platePrefs,
+  onOpenPlateCalc,
   viewRef,
   workouts,
   exercisePresets,
@@ -332,6 +341,20 @@ export function RecordView({
                 </div>
                 <div className="rt-toolbar-controls">
                   <button
+                    ref={plateCalcBtnRef}
+                    type="button"
+                    id="openPlateCalcBtn"
+                    className={`rt-plate-btn${plateCalcOpen ? ' is-active' : ''}`}
+                    aria-expanded={plateCalcOpen}
+                    aria-controls="plateCalcModal"
+                    onClick={() => onOpenPlateCalc()}
+                  >
+                    <span className="rt-plate-btn-icon" aria-hidden="true">
+                      <PlateDiscIcon />
+                    </span>
+                    <span>プレート換算</span>
+                  </button>
+                  <button
                     type="button"
                     id="openTimerBtn"
                     className={`rt-use-timer-btn${timerVisible ? ' is-active' : ''}`}
@@ -386,6 +409,8 @@ export function RecordView({
                         hasPrevRowValues={hasPrevRowValues}
                         canRemove={sets.length > 1}
                         isSliderOpen={activeWeightIdx === idx}
+                        platePrefs={platePrefs}
+                        onOpenPlateCalc={(rowIdx) => onOpenPlateCalc(rowIdx)}
                         onOpenSlider={(rowIdx) => setActiveWeightIdx(rowIdx)}
                         onCloseSlider={() => setActiveWeightIdx(null)}
                         onFieldChange={onFieldChange}

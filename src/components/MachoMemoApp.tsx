@@ -8,6 +8,7 @@ import { AppHeader } from '@/components/layout/AppHeader';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { ConfirmModal } from '@/components/overlays/ConfirmModal';
 import { ImportJsonModal } from '@/components/overlays/ImportJsonModal';
+import { PlateCalculatorModal } from '@/components/overlays/PlateCalculatorModal';
 import { PresetEditorModal } from '@/components/overlays/PresetEditorModal';
 import { SettingsModal } from '@/components/overlays/SettingsModal';
 import { ToastContainer } from '@/components/overlays/ToastContainer';
@@ -17,12 +18,14 @@ import { StickySaveBar } from '@/components/record/StickySaveBar';
 import { IntervalTimerDock } from '@/components/timer/IntervalTimerDock';
 import { useConfirmModal } from '@/hooks/useConfirmModal';
 import { useIntervalTimer } from '@/hooks/useIntervalTimer';
+import { usePlateCalculator } from '@/hooks/usePlateCalculator';
 import { useRealtimeRecord } from '@/hooks/useRealtimeRecord';
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { useWorkouts } from '@/hooks/useWorkouts';
 import { formatLocalDate } from '@/lib/calculations';
+import { resolveInitialPlateTarget } from '@/lib/plateCalculator';
 import { clearRealtimeDraft, exportWorkoutsJson, parseWorkoutsJson } from '@/lib/storage';
 import type {
   BalanceChartType,
@@ -67,6 +70,11 @@ export function MachoMemoApp() {
   const [historySelectedDate, setHistorySelectedDate] = useState<string | null>(null);
 
   const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [plateCalcOpen, setPlateCalcOpen] = useState(false);
+  const [plateCalcTarget, setPlateCalcTarget] = useState<{ setIdx: number; initialWeight: string }>({
+    setIdx: 0,
+    initialWeight: '',
+  });
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
     fileName: string;
@@ -75,6 +83,8 @@ export function MachoMemoApp() {
   const [importStatusBanner, setImportStatusBanner] = useState<ImportStatusBannerState | null>(null);
 
   const presetToggleBtnRef = useRef<HTMLButtonElement | null>(null);
+  const plateCalcBtnRef = useRef<HTMLButtonElement | null>(null);
+  const plateCalcReturnFocusRef = useRef<HTMLElement | null>(null);
   const settingsBtnRef = useRef<HTMLButtonElement | null>(null);
   const importBtnRef = useRef<HTMLButtonElement | null>(null);
   const tutorialReturnTabRef = useRef<TabId>('record');
@@ -102,6 +112,7 @@ export function MachoMemoApp() {
   } = useWorkouts(showToast);
 
   const timerCtrl = useIntervalTimer(showToast);
+  const plateCtrl = usePlateCalculator();
 
   const selectTab = useCallback((tab: TabId, options?: { skipAnimation?: boolean }) => {
     setSkipTabAnimation(Boolean(options?.skipAnimation));
@@ -148,7 +159,8 @@ export function MachoMemoApp() {
     };
   }, []);
 
-  const isAnyModalOpen = settingsModalOpen || confirmOpen || presetModalOpen || pendingImport !== null;
+  const isAnyModalOpen =
+    settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
 
   useEffect(() => {
     document.documentElement.classList.toggle('is-modal-open', isAnyModalOpen);
@@ -349,6 +361,53 @@ export function MachoMemoApp() {
     });
   }, []);
 
+  const handleOpenPlateCalc = useCallback(
+    (explicitSetIdx?: number) => {
+      const resolved = resolveInitialPlateTarget(
+        recordCtrl.sets,
+        recordCtrl.activeWeightIdx,
+        explicitSetIdx
+      );
+      plateCalcReturnFocusRef.current =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : plateCalcBtnRef.current;
+      setPlateCalcTarget({ setIdx: resolved.setIdx, initialWeight: resolved.weight });
+      recordCtrl.setActiveWeightIdx(null);
+      setPlateCalcOpen(true);
+    },
+    [recordCtrl]
+  );
+
+  const handleClosePlateCalc = useCallback(() => {
+    setPlateCalcOpen(false);
+    requestAnimationFrame(() => {
+      const target = plateCalcReturnFocusRef.current;
+      if (target && target.isConnected) {
+        target.focus({ preventScroll: true });
+      } else {
+        plateCalcBtnRef.current?.focus({ preventScroll: true });
+      }
+    });
+  }, []);
+
+  const handleApplyPlateWeight = useCallback(
+    (setIdx: number, weightValue: string) => {
+      recordCtrl.updateSetField(setIdx, 'weight', weightValue);
+      setPlateCalcOpen(false);
+      showToast(`SET ${setIdx + 1} の重量を ${weightValue}kg に反映しました`, false);
+      requestAnimationFrame(() => {
+        const target = plateCalcReturnFocusRef.current;
+        if (target && target.isConnected) {
+          target.focus({ preventScroll: true });
+        } else {
+          plateCalcBtnRef.current?.focus({ preventScroll: true });
+        }
+      });
+    },
+    [recordCtrl, showToast]
+  );
+
   const handleAddPreset = useCallback(
     (part: BodyPartId, name: string) => {
       const result = addPreset(part, name);
@@ -498,6 +557,10 @@ export function MachoMemoApp() {
             skipAnimation={skipTabAnimation}
             presetModalOpen={presetModalOpen}
             presetToggleBtnRef={presetToggleBtnRef}
+            plateCalcOpen={plateCalcOpen}
+            plateCalcBtnRef={plateCalcBtnRef}
+            platePrefs={plateCtrl.prefs}
+            onOpenPlateCalc={handleOpenPlateCalc}
             viewRef={registerViewRef('record')}
             workouts={workouts}
             exercisePresets={exercisePresets}
@@ -633,6 +696,19 @@ export function MachoMemoApp() {
         onAddPreset={handleAddPreset}
         onRemovePreset={handleRemovePreset}
         onResetPart={handleResetPresets}
+      />
+
+      <PlateCalculatorModal
+        isOpen={plateCalcOpen}
+        targetSetIndex={plateCalcTarget.setIdx}
+        initialWeight={plateCalcTarget.initialWeight}
+        prefs={plateCtrl.prefs}
+        isDefaultPlates={plateCtrl.isDefaultPlates}
+        onChangeBarWeight={plateCtrl.setBarWeight}
+        onTogglePlate={plateCtrl.togglePlate}
+        onResetPlatePrefs={plateCtrl.resetPlatePrefs}
+        onApplyWeight={handleApplyPlateWeight}
+        onClose={handleClosePlateCalc}
       />
 
       <SettingsModal
