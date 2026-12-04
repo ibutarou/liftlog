@@ -394,3 +394,36 @@ export interface ImportStatusBannerState {
   title: string;
   details: string;
 }
+
+export type PlateCalculationStatus =
+  | 'zero_or_negative'
+  | 'below_bar'
+  | 'bar_only'
+  | 'no_plates_enabled'
+  | 'exact'
+  | 'approximate';
+
+export interface PlateItem {
+  weightKg: number;
+  count: number;
+}
+
+export interface PlateCalculationResult {
+  status: PlateCalculationStatus;
+  targetWeightKg: number;
+  barWeightKg: number;
+  targetPerSideKg: number;
+  perSidePlateKg: number;
+  achievedTotalKg: number;
+  differenceKg: number;
+  shortfallKg: number;
+  excessKg: number;
+  isExact: boolean;
+  plates: PlateItem[];
+}
+
+export interface PlateCalculatorPrefs {
+  barWeightKg: number;
+  enabledPlatesKg: number[];
+}
+

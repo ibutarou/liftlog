@@ -14,6 +14,7 @@ import {
   importWorkoutsJson,
   isTutorialCompleted,
   isUsingSampleData,
+  loadPlatePrefs,
   loadPresets,
   loadRealtimeDraft,
   loadTimerPrefs,
@@ -24,6 +25,7 @@ import {
   removePresetExercise,
   resetBodyPartPresets,
   sanitizeWorkout,
+  savePlatePrefs,
   saveRealtimeDraft,
   saveTheme,
   saveTimerPrefs,
@@ -484,5 +486,54 @@ describe('storage and JSON import/export', () => {
       JSON.stringify([{ date: '2026-12-02', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: -5, reps: 10, sets: 3 }])
     );
     expect(negParse.ok).toBe(false);
+  });
+
+  it('loadPlatePrefs / savePlatePrefs persist bar weight and plate configuration cleanly without touching other keys', () => {
+    expect(loadPlatePrefs()).toEqual({
+      barWeightKg: 20,
+      enabledPlatesKg: [20, 15, 10, 5, 2.5, 1.25],
+    });
+
+    const saved = savePlatePrefs({
+      barWeightKg: 0,
+      enabledPlatesKg: [1.25, 25, 20, 25, 999, -5],
+    });
+    expect(saved).toEqual({
+      barWeightKg: 0,
+      enabledPlatesKg: [25, 20, 1.25],
+    });
+    expect(loadPlatePrefs()).toEqual({
+      barWeightKg: 0,
+      enabledPlatesKg: [25, 20, 1.25],
+    });
+
+    // Partial update preserves enabledPlatesKg while updating barWeightKg
+    const partialSaved = savePlatePrefs({ barWeightKg: 10 });
+    expect(partialSaved).toEqual({
+      barWeightKg: 10,
+      enabledPlatesKg: [25, 20, 1.25],
+    });
+
+    // Corrupt storage falls back safely to defaults
+    setGlobalLocalStorage(
+      createMockStorage({
+        [STORAGE_KEYS.platePrefs]: '{corrupt-json',
+      })
+    );
+    expect(loadPlatePrefs()).toEqual({
+      barWeightKg: 20,
+      enabledPlatesKg: [20, 15, 10, 5, 2.5, 1.25],
+    });
+
+    // Invalid barWeight / empty enabledPlates fallback cleanly
+    setGlobalLocalStorage(
+      createMockStorage({
+        [STORAGE_KEYS.platePrefs]: JSON.stringify({ barWeightKg: 99, enabledPlatesKg: [] }),
+      })
+    );
+    expect(loadPlatePrefs()).toEqual({
+      barWeightKg: 20,
+      enabledPlatesKg: [20, 15, 10, 5, 2.5, 1.25],
+    });
   });
 });

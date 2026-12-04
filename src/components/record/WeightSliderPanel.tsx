@@ -1,12 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { PlateDiscIcon } from '@/components/icons/UiIcons';
 import { computeWeightSliderBounds, formatSliderWeight } from '@/lib/calculations';
+import { calculatePlateBreakdown, formatPlateCompactSummary } from '@/lib/plateCalculator';
+import type { PlateCalculatorPrefs } from '@/types/workout';
 
 interface WeightSliderPanelProps {
   setIndex: number;
   weightValue: string;
   isOpen: boolean;
+  platePrefs: PlateCalculatorPrefs;
+  onOpenPlateCalc: (idx: number) => void;
   onSliderChange: (idx: number, rawSliderValue: string) => void;
   onStepWeight: (idx: number, delta: number) => void;
   onSetZero: (idx: number) => void;
@@ -17,6 +22,8 @@ export function WeightSliderPanel({
   setIndex,
   weightValue,
   isOpen,
+  platePrefs,
+  onOpenPlateCalc,
   onSliderChange,
   onStepWeight,
   onSetZero,
@@ -63,6 +70,19 @@ export function WeightSliderPanel({
     String(weightValue ?? '').trim() !== '' &&
     Number.isFinite(Number(weightValue)) &&
     Number(weightValue) === 0;
+  const numericWeight =
+    String(weightValue ?? '').trim() !== '' && Number.isFinite(Number(weightValue))
+      ? Number(weightValue)
+      : 0;
+  const plateSummary = isOpen
+    ? formatPlateCompactSummary(
+        calculatePlateBreakdown({
+          targetWeightKg: numericWeight,
+          barWeightKg: platePrefs.barWeightKg,
+          availablePlatesKg: platePrefs.enabledPlatesKg,
+        })
+      )
+    : '';
 
   return (
     <div className="rt-weight-slider-panel" data-weight-slider-panel={setIndex} hidden={!isOpen}>
@@ -182,6 +202,21 @@ export function WeightSliderPanel({
           ＋5
         </button>
       </div>
+      <button
+        type="button"
+        className="rt-slider-plate-btn"
+        data-open-plate-from-slider={setIndex}
+        onClick={() => onOpenPlateCalc(setIndex)}
+      >
+        <span className="rt-slider-plate-label">
+          <PlateDiscIcon />
+          <span>片側プレート</span>
+        </span>
+        <span className="rt-slider-plate-summary">{plateSummary}</span>
+        <span className="rt-slider-plate-action" aria-hidden="true">
+          詳細 ›
+        </span>
+      </button>
     </div>
   );
 }

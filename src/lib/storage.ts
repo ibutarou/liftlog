@@ -2,6 +2,7 @@ import {
   BODY_PARTS,
   BODY_PART_MAP,
   CURRENT_SCHEMA_VERSION,
+  PLATE_CONFIG,
   REALTIME_CONFIG,
   STORAGE_KEYS,
   TIMER_CONFIG,
@@ -15,6 +16,7 @@ import type {
   ImportMode,
   MigrationResult,
   ParseWorkoutsResult,
+  PlateCalculatorPrefs,
   PresetMutationResult,
   RealtimeDraft,
   RealtimeSetRow,
@@ -628,6 +630,99 @@ export function saveTimerPrefs(prefs: Partial<TimerPrefs>): TimerPrefs {
       storage.setItem(STORAGE_KEYS.timerPrefs, JSON.stringify(normalized));
     } catch (err) {
       reportStorageError('timerPrefs', err);
+    }
+  }
+  return normalized;
+}
+
+const VALID_BAR_WEIGHTS = new Set<number>(PLATE_CONFIG.barWeightPresets.map((item) => item.weightKg));
+const ALLOWED_PLATE_CENTI_SET = new Set<number>(
+  PLATE_CONFIG.allPlateWeightsKg.map((w) => Math.round(w * 100))
+);
+
+export function getDefaultPlatePrefs(): PlateCalculatorPrefs {
+  return {
+    barWeightKg: PLATE_CONFIG.defaultBarWeightKg,
+    enabledPlatesKg: [...PLATE_CONFIG.defaultEnabledPlatesKg],
+  };
+}
+
+function sanitizePlatePrefs(
+  raw: unknown,
+  fallback?: PlateCalculatorPrefs
+): PlateCalculatorPrefs {
+  const base = fallback ?? getDefaultPlatePrefs();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      barWeightKg: base.barWeightKg,
+      enabledPlatesKg: [...base.enabledPlatesKg],
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const hasBar =
+    obj.barWeightKg !== null &&
+    obj.barWeightKg !== undefined &&
+    typeof obj.barWeightKg !== 'boolean' &&
+    String(obj.barWeightKg).trim() !== '';
+  const parsedBar = hasBar ? Number(obj.barWeightKg) : NaN;
+  const barWeightKg =
+    Number.isFinite(parsedBar) && VALID_BAR_WEIGHTS.has(parsedBar)
+      ? parsedBar
+      : base.barWeightKg;
+
+  let enabledPlatesKg = [...base.enabledPlatesKg];
+  if (Array.isArray(obj.enabledPlatesKg)) {
+    const seen = new Set<number>();
+    const centis: number[] = [];
+    for (const item of obj.enabledPlatesKg) {
+      if (item === null || item === undefined || typeof item === 'boolean' || String(item).trim() === '') {
+        continue;
+      }
+      const num = Number(item);
+      if (!Number.isFinite(num) || num <= 0) continue;
+      const centi = Math.round(num * 100);
+      if (!ALLOWED_PLATE_CENTI_SET.has(centi) || seen.has(centi)) continue;
+      seen.add(centi);
+      centis.push(centi);
+    }
+    centis.sort((a, b) => b - a);
+    if (centis.length > 0) {
+      enabledPlatesKg = centis.map((c) => c / 100);
+    } else {
+      enabledPlatesKg = [...PLATE_CONFIG.defaultEnabledPlatesKg];
+    }
+  }
+
+  return {
+    barWeightKg,
+    enabledPlatesKg,
+  };
+}
+
+export function loadPlatePrefs(): PlateCalculatorPrefs {
+  const defaults = getDefaultPlatePrefs();
+  const storage = getStorage();
+  if (!storage) return defaults;
+  try {
+    const raw = storage.getItem(STORAGE_KEYS.platePrefs);
+    if (!raw) return defaults;
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizePlatePrefs(parsed, defaults);
+  } catch {
+    return defaults;
+  }
+}
+
+export function savePlatePrefs(prefs: Partial<PlateCalculatorPrefs>): PlateCalculatorPrefs {
+  const current = prefs && prefs.enabledPlatesKg === undefined ? loadPlatePrefs() : getDefaultPlatePrefs();
+  const normalized = sanitizePlatePrefs(prefs, current);
+  const storage = getStorage();
+  if (storage) {
+    clearLastStorageError();
+    try {
+      storage.setItem(STORAGE_KEYS.platePrefs, JSON.stringify(normalized));
+    } catch (err) {
+      reportStorageError('platePrefs', err);
     }
   }
   return normalized;

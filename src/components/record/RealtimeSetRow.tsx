@@ -5,7 +5,7 @@ import { WeightSliderPanel } from '@/components/record/WeightSliderPanel';
 import { formatWeightDisplay } from '@/lib/calculations';
 import { formatNumber } from '@/lib/chartHelpers';
 import { REALTIME_CONFIG } from '@/lib/constants';
-import type { PreviousSessionSet, RealtimeSetRow } from '@/types/workout';
+import type { PlateCalculatorPrefs, PreviousSessionSet, RealtimeSetRow } from '@/types/workout';
 
 interface RealtimeSetRowProps {
   idx: number;
@@ -14,6 +14,8 @@ interface RealtimeSetRowProps {
   hasPrevRowValues: boolean;
   canRemove: boolean;
   isSliderOpen: boolean;
+  platePrefs: PlateCalculatorPrefs;
+  onOpenPlateCalc: (idx: number) => void;
   onOpenSlider: (idx: number) => void;
   onCloseSlider: () => void;
   onFieldChange: (idx: number, field: 'weight' | 'reps', value: string) => void;
@@ -33,6 +35,8 @@ export function RealtimeSetRow({
   hasPrevRowValues,
   canRemove,
   isSliderOpen,
+  platePrefs,
+  onOpenPlateCalc,
   onOpenSlider,
   onCloseSlider,
   onFieldChange,
@@ -219,6 +223,8 @@ export function RealtimeSetRow({
         setIndex={idx}
         weightValue={row.weight}
         isOpen={isSliderOpen}
+        platePrefs={platePrefs}
+        onOpenPlateCalc={onOpenPlateCalc}
         onSliderChange={onSliderChange}
         onStepWeight={(setIdx, delta) => onStepField(setIdx, 'weight', delta)}
         onSetZero={onSetZero}

@@ -61,6 +61,19 @@ export const STORAGE_KEYS = {
   presets: 'liftlog_presets_v1',
   timerPrefs: 'liftlog_timer_prefs_v1',
   realtimeDraft: 'liftlog_realtime_draft_v1',
+  platePrefs: 'liftlog_plate_prefs_v1',
+} as const;
+
+export const PLATE_CONFIG = {
+  defaultBarWeightKg: 20,
+  barWeightPresets: [
+    { weightKg: 20, label: '20kg', desc: '標準バー' },
+    { weightKg: 15, label: '15kg', desc: '軽量バー' },
+    { weightKg: 10, label: '10kg', desc: 'EZバー等' },
+    { weightKg: 0, label: '0kg', desc: 'マシン等' },
+  ] as const,
+  allPlateWeightsKg: [25, 20, 15, 10, 5, 2.5, 1.25] as const,
+  defaultEnabledPlatesKg: [20, 15, 10, 5, 2.5, 1.25] as const,
 } as const;
 
 export const TAB_ORDER: readonly TabId[] = ['record', 'growth', 'balance', 'history'] as const;
