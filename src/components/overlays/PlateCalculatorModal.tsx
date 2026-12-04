@@ -53,12 +53,14 @@ export function PlateCalculatorModal({
   const [weightInput, setWeightInput] = useState(initialWeight);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setWeightInput(initialWeight);
     if (overlayRef.current) overlayRef.current.scrollTop = 0;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
 
     const handleEscape = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
@@ -69,6 +71,7 @@ export function PlateCalculatorModal({
 
     const handleScrollBlock = (ev: Event) => {
       const dialog = dialogRef.current;
+      const scrollEl = scrollRef.current;
       if (!dialog || !(ev.target instanceof Node) || !dialog.contains(ev.target)) {
         if (ev.cancelable) ev.preventDefault();
         return;
@@ -79,13 +82,13 @@ export function PlateCalculatorModal({
           return;
         }
       }
-      if (dialog.scrollHeight <= dialog.clientHeight + 1) {
+      if (!scrollEl || scrollEl.scrollHeight <= scrollEl.clientHeight + 1) {
         if (ev.cancelable) ev.preventDefault();
         return;
       }
       if (ev.type === 'wheel' && ev instanceof WheelEvent) {
-        const atTop = dialog.scrollTop <= 0 && ev.deltaY < 0;
-        const atBottom = dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 1 && ev.deltaY > 0;
+        const atTop = scrollEl.scrollTop <= 0 && ev.deltaY < 0;
+        const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1 && ev.deltaY > 0;
         if (atTop || atBottom) {
           if (ev.cancelable) ev.preventDefault();
         }
@@ -166,7 +169,8 @@ export function PlateCalculatorModal({
     >
       <div className="modal-backdrop" data-close-plate-modal onClick={onClose} />
       <div ref={dialogRef} className="modal-dialog plate-modal-dialog">
-        <div className="modal-header">
+        <div ref={scrollRef} className="plate-modal-scroll">
+          <div className="modal-header">
           <div>
             <div className="plate-title-row">
               <span className="plate-title-icon" aria-hidden="true">
@@ -453,6 +457,7 @@ export function PlateCalculatorModal({
           >
             SET {targetSetIndex + 1} に反映
           </button>
+        </div>
         </div>
       </div>
     </div>
