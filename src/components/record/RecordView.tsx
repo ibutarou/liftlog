@@ -494,7 +494,7 @@ export function RecordView({
                     <EmptyDumbbellIcon />
                   </div>
                   <p className="day-empty-title">この日の記録はまだありません</p>
-                  <p className="day-empty-sub">左のフォームからトレーニングを記録しましょう</p>
+                  <p className="day-empty-sub">種目を選んでトレーニングを記録しましょう</p>
                 </div>
               ) : (
                 dayEntries.map((w) => {
@@ -512,7 +512,9 @@ export function RecordView({
                           <span>{w.exerciseName}</span>
                         </div>
                         <div className="day-workout-sub">
-                          {weightLabel} × {w.reps}回 × {w.sets}セット（{formatNumber(volume)}kg）
+                          {w.weight === 0
+                            ? `${weightLabel} × ${w.reps}回 × ${w.sets}セット（計${w.reps * w.sets}回）`
+                            : `${weightLabel} × ${w.reps}回 × ${w.sets}セット（${formatNumber(volume)}kg）`}
                         </div>
                       </div>
                       <button

@@ -288,6 +288,71 @@ export function getExerciseHistoryWithPR(
 }
 
 /**
+ * Computes all workout record IDs belonging to PR sessions across every exercise in a single O(N log N) pass.
+ */
+export function computeAllPRRecordIds(workouts: ReadonlyArray<Workout>): Set<string> {
+  const prIds = new Set<string>();
+  const sorted = sortWorkoutsChronological(workouts);
+  if (sorted.length === 0) return prIds;
+
+  const byExercise = new Map<string, Map<string, Workout[]>>();
+  for (const w of sorted) {
+    const exKey = normalizeExerciseName(w.exerciseName);
+    if (!exKey) continue;
+    let dateMap = byExercise.get(exKey);
+    if (!dateMap) {
+      dateMap = new Map<string, Workout[]>();
+      byExercise.set(exKey, dateMap);
+    }
+    const dateKey = typeof w.date === 'string' ? w.date.trim() : '';
+    let dayList = dateMap.get(dateKey);
+    if (!dayList) {
+      dayList = [];
+      dateMap.set(dateKey, dayList);
+    }
+    dayList.push(w);
+  }
+
+  for (const dateMap of byExercise.values()) {
+    let maxOneRM = 0;
+    let maxVolume = 0;
+    let sessionIndex = 0;
+
+    for (const dayRecords of dateMap.values()) {
+      let sessionOneRM = 0;
+      let sessionVolume = 0;
+      for (const r of dayRecords) {
+        const sets = Math.max(1, Math.round(Number(r.sets) || 1));
+        const oneRM = calculateOneRM(r.weight, r.reps);
+        const volume = calculateVolume(r.weight, r.reps, sets);
+        sessionVolume = Math.round((sessionVolume + volume) * 10) / 10;
+        if (oneRM > sessionOneRM) {
+          sessionOneRM = oneRM;
+        }
+      }
+
+      const isOneRMPR = sessionIndex > 0 && sessionOneRM > maxOneRM && sessionOneRM > 0;
+      const isVolumePR = sessionIndex > 0 && sessionVolume > maxVolume && sessionVolume > 0;
+      if (isOneRMPR || isVolumePR) {
+        for (const r of dayRecords) {
+          prIds.add(r.id);
+        }
+      }
+
+      if (sessionOneRM > maxOneRM) {
+        maxOneRM = sessionOneRM;
+      }
+      if (sessionVolume > maxVolume) {
+        maxVolume = sessionVolume;
+      }
+      sessionIndex += 1;
+    }
+  }
+
+  return prIds;
+}
+
+/**
  * Filters exercise PR history by shared period window while tracking both period highs and all-time PRs.
  */
 export function getExerciseHistoryForPeriod(

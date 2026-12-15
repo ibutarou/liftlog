@@ -678,10 +678,11 @@ export function useRealtimeRecord({
         : `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 総ボリューム ${formatNumber(prCheck.volume)}kg +${formatNumber(prCheck.volumeDelta)}kg)`;
       showToast(msg, true);
     } else {
-      showToast(
-        `完了・保存しました：${firstRec.exerciseName} (${result.totalSets}セット · 合計${formatNumber(result.totalVolume)}kg)`,
-        false
-      );
+      const detail =
+        result.totalVolume === 0
+          ? `${result.totalSets}セット · 自重`
+          : `${result.totalSets}セット · 合計${formatNumber(result.totalVolume)}kg`;
+      showToast(`完了・保存しました：${firstRec.exerciseName} (${detail})`, false);
     }
   }, [
     clearRealtimeErrors,

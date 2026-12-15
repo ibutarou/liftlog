@@ -7,19 +7,31 @@ import type { BalanceMetric, BodyPartStatItem } from '@/types/workout';
 interface BarChartProps {
   parts: ReadonlyArray<BodyPartStatItem>;
   metric: BalanceMetric;
+  hasAnyWorkouts?: boolean;
 }
 
-export function BarChart({ parts, metric }: BarChartProps) {
+export function BarChart({ parts, metric, hasAnyWorkouts = true }: BarChartProps) {
   const total = parts.reduce((acc, p) => acc + (metric === 'sets' ? p.sets : p.volume), 0);
 
   if (total === 0) {
+    const hasBodyweightSetsOnly = hasAnyWorkouts && metric === 'volume' && parts.some((p) => p.sets > 0);
+    const emptyTitle = !hasAnyWorkouts
+      ? 'まだトレーニング記録がありません'
+      : hasBodyweightSetsOnly
+      ? '選択期間のボリューム記録がありません'
+      : '選択期間のトレーニングデータがありません';
+    const emptySub = !hasAnyWorkouts
+      ? '「記録」タブからトレーニングを登録すると、部位バランスが表示されます。'
+      : hasBodyweightSetsOnly
+      ? '自重（0kg）の記録のみの場合は、表示数値を「セット数」に切り替えて確認できます。'
+      : '期間を切り替えるか、新しいトレーニングを記録してください。';
     return (
       <div className="chart-empty">
         <div className="chart-empty-icon" aria-hidden="true">
           <EmptyBarIcon />
         </div>
-        <p className="chart-empty-title">選択期間のトレーニングデータがありません</p>
-        <p className="chart-empty-sub">期間を切り替えるか、新しいトレーニングを記録してください。</p>
+        <p className="chart-empty-title">{emptyTitle}</p>
+        <p className="chart-empty-sub">{emptySub}</p>
       </div>
     );
   }

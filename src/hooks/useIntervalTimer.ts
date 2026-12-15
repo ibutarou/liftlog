@@ -24,7 +24,6 @@ function createInitialTimerState(): TimerState {
 
 export function useIntervalTimer(showToast: ShowToastFn) {
   const [timer, setTimer] = useState<TimerState>(createInitialTimerState);
-  const [nowMs, setNowMs] = useState<number>(0);
   const [isFlashing, setIsFlashing] = useState(false);
 
   const timerRef = useRef<TimerState>(timer);
@@ -168,10 +167,9 @@ export function useIntervalTimer(showToast: ShowToastFn) {
 
   const tick = useCallback(() => {
     const current = timerRef.current;
-    const currentNow = Date.now();
-    setNowMs(currentNow);
     if (current.status !== 'running') return;
 
+    const currentNow = Date.now();
     const remMs = computeTimerRemainingMs(current, currentNow);
     if (remMs <= 0) {
       stopLoop();
@@ -238,7 +236,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
           onAction: () => {
             clearAutoHide();
             const restoredNow = Date.now();
-            setNowMs(restoredNow);
             const restored: TimerState = {
               ...timerRef.current,
               visible: true,
@@ -271,7 +268,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
       const sec =
         Number.isFinite(parsed) && parsed >= TIMER_CONFIG.minDurationSec ? Math.round(parsed) : current.durationSec;
       const startNow = Date.now();
-      setNowMs(startNow);
       const next: TimerState = {
         ...current,
         visible: true,
@@ -292,7 +288,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     clearAutoHide();
     stopLoop();
     const currentNow = Date.now();
-    setNowMs(currentNow);
     setTimer((prev) => {
       if (prev.status !== 'running') return prev;
       return {
@@ -314,7 +309,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
       return;
     }
     const resumeNow = Date.now();
-    setNowMs(resumeNow);
     const next: TimerState = {
       ...current,
       visible: true,
@@ -352,7 +346,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     (deltaSec: number) => {
       clearAutoHide();
       const currentNow = Date.now();
-      setNowMs(currentNow);
       const current = timerRef.current;
       const wasRunning = current.status === 'running';
       const next: TimerState = {
@@ -448,20 +441,8 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     };
   }, [clearAutoHide, stopLoop, tick]);
 
-  const remMs = computeTimerRemainingMs(timer, nowMs || Date.now());
-  const remSec = Math.ceil(remMs / 1000);
-  const totalMs = Math.max(1000, (timer.durationSec || TIMER_CONFIG.defaultDurationSec) * 1000);
-  const progressRatio = timer.status === 'finished' ? 0 : Math.max(0, Math.min(1, remMs / totalMs));
-  const isWarning =
-    (timer.status === 'running' || timer.status === 'paused') &&
-    remSec > 0 &&
-    remSec <= TIMER_CONFIG.warningThresholdSec;
-
   return {
     timer,
-    remSec,
-    progressRatio,
-    isWarning,
     isFlashing,
     open,
     close,

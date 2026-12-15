@@ -385,12 +385,25 @@ export function GrowthChart({
                   : `${formatWeightDisplay(activePoint.entry.weight, formatNumber)} × ${activePoint.entry.reps}回 × ${activePoint.entry.sets}セット`}
               </div>
               <div className="tooltip-metrics">
-                <span>
-                  推定1RM: <strong>{formatNumber(activePoint.entry.oneRM)}kg</strong>
-                </span>
-                <span>
-                  総ボリューム: <strong>{formatNumber(activePoint.entry.volume)}kg</strong>
-                </span>
+                {activePoint.entry.oneRM === 0 && activePoint.entry.volume === 0 ? (
+                  <>
+                    <span>
+                      推定1RM: <strong>—</strong>
+                    </span>
+                    <span>
+                      総ボリューム: <strong>—</strong>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      推定1RM: <strong>{formatNumber(activePoint.entry.oneRM)}kg</strong>
+                    </span>
+                    <span>
+                      総ボリューム: <strong>{formatNumber(activePoint.entry.volume)}kg</strong>
+                    </span>
+                  </>
+                )}
               </div>
             </>
           ) : null}

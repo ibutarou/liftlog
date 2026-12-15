@@ -19,6 +19,7 @@ import {
   calculateBodyPartStats,
   calculateOneRM,
   calculateVolume,
+  computeAllPRRecordIds,
   computeSwipeDragState,
   computeTimerRemainingMs,
   computeTutorialPopoverPosition,
@@ -40,6 +41,7 @@ import {
   getNextSetInitialValues,
   getPreviousRecord,
   getPreviousSessionSets,
+  getUniqueExercises,
   inheritFromPreviousSet,
   normalizeForSearch,
   parseLocalDate,
@@ -1145,5 +1147,46 @@ describe('calculations and chart helpers', () => {
       tooltipHeight: 70,
     });
     expect(narrow.left).toBe(90);
+  });
+
+  it('computeAllPRRecordIds matches legacy per-exercise PR scan across multi-weight, normalized names, and bodyweight records', () => {
+    const workouts: Workout[] = [
+      // Bench press progression with same-day multi-weight & whitespace variation
+      { id: 'b1', date: '2026-10-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3, memo: '', createdAt: 1 },
+      { id: 'b2', date: '2026-10-08', bodyPart: 'chest', exerciseName: ' ベンチプレス ', weight: 65, reps: 8, sets: 2, memo: '', createdAt: 2 },
+      { id: 'b3', date: '2026-10-08', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 2, memo: '', createdAt: 3 },
+      { id: 'b4', date: '2026-10-15', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 8, sets: 3, memo: '', createdAt: 4 },
+      { id: 'b5', date: '2026-10-22', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 70, reps: 8, sets: 3, memo: '', createdAt: 5 },
+      // Squat with single record (first record should not be PR)
+      { id: 's1', date: '2026-10-02', bodyPart: 'legs', exerciseName: 'スクワット', weight: 80, reps: 8, sets: 3, memo: '', createdAt: 6 },
+      // Bodyweight 0kg progression (1RM and volume remain 0 -> never PR)
+      { id: 'bw1', date: '2026-10-03', bodyPart: 'chest', exerciseName: '腕立て伏せ', weight: 0, reps: 15, sets: 3, memo: '', createdAt: 7 },
+      { id: 'bw2', date: '2026-10-10', bodyPart: 'chest', exerciseName: '腕立て伏せ', weight: 0, reps: 20, sets: 3, memo: '', createdAt: 8 },
+      // Mixed bodyweight -> weighted on same exercise
+      { id: 'm1', date: '2026-10-04', bodyPart: 'back', exerciseName: '懸垂', weight: 0, reps: 10, sets: 3, memo: '', createdAt: 9 },
+      { id: 'm2', date: '2026-10-11', bodyPart: 'back', exerciseName: '懸垂', weight: 10, reps: 8, sets: 3, memo: '', createdAt: 10 },
+    ];
+
+    const legacyIds = new Set<string>();
+    for (const ex of getUniqueExercises(workouts)) {
+      const h = getExerciseHistoryWithPR(workouts, ex.name);
+      for (const entry of h.entries) {
+        if (entry.isOneRMPR || entry.isVolumePR) {
+          const entryIds = entry.recordIds.length > 0 ? entry.recordIds : [entry.id];
+          entryIds.forEach((id) => legacyIds.add(id));
+        }
+      }
+    }
+
+    const fastIds = computeAllPRRecordIds(workouts);
+    expect([...fastIds].sort()).toEqual([...legacyIds].sort());
+    expect(fastIds.has('b2')).toBe(true);
+    expect(fastIds.has('b3')).toBe(true);
+    expect(fastIds.has('b5')).toBe(true);
+    expect(fastIds.has('b1')).toBe(false);
+    expect(fastIds.has('b4')).toBe(false);
+    expect(fastIds.has('s1')).toBe(false);
+    expect(fastIds.has('bw1')).toBe(false);
+    expect(fastIds.has('bw2')).toBe(false);
   });
 });

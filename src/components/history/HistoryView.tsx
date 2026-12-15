@@ -1,17 +1,18 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarIcon } from '@/components/icons/UiIcons';
 import { HistoryCalendar } from '@/components/history/HistoryCalendar';
 import {
   calculateOneRM,
   calculateVolume,
+  computeAllPRRecordIds,
   formatWeightDisplay,
-  getExerciseHistoryWithPR,
-  getUniqueExercises,
   normalizeExerciseName,
   sortWorkoutsNewestFirst,
 } from '@/lib/calculations';
+
+const HISTORY_PAGE_SIZE = 50;
 import { formatNumber } from '@/lib/chartHelpers';
 import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
 import type { BodyPartId, ImportStatusBannerState, Workout } from '@/types/workout';
@@ -62,21 +63,13 @@ export function HistoryView({
   onDismissImportStatus,
 }: HistoryViewProps) {
 
-  const prIds = useMemo(() => {
-    const ids = new Set<string>();
-    const uniqueEx = getUniqueExercises(workouts);
-    uniqueEx.forEach((ex) => {
-      const h = getExerciseHistoryWithPR(workouts, ex.name);
-      h.entries.forEach((entry) => {
-        if (entry.isOneRMPR || entry.isVolumePR) {
-          const entryIds =
-            Array.isArray(entry.recordIds) && entry.recordIds.length > 0 ? entry.recordIds : [entry.id];
-          entryIds.forEach((id) => ids.add(id));
-        }
-      });
-    });
-    return ids;
-  }, [workouts]);
+  const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(HISTORY_PAGE_SIZE);
+  }, [partFilter, searchQuery, selectedDate]);
+
+  const prIds = useMemo(() => computeAllPRRecordIds(workouts), [workouts]);
 
   const filtered = useMemo(() => {
     const query = normalizeExerciseName(searchQuery);
@@ -220,11 +213,15 @@ export function HistoryView({
                     この日 ({selectedDate}) に記録を追加
                   </button>
                 </div>
+              ) : workouts.length === 0 ? (
+                <p className="empty-muted">
+                  まだトレーニング履歴がありません。「記録」タブから最初のワークアウトを登録しましょう。
+                </p>
               ) : (
                 <p className="empty-muted">条件に一致する履歴がありません。</p>
               )
             ) : (
-              filtered.map((w) => {
+              filtered.slice(0, visibleCount).map((w) => {
                 const part = BODY_PART_MAP[w.bodyPart] || { label: w.bodyPart, color: '#64748b' };
                 const oneRM = calculateOneRM(w.weight, w.reps);
                 const volume = calculateVolume(w.weight, w.reps, w.sets);
@@ -242,9 +239,18 @@ export function HistoryView({
                         {isPR ? <span className="pr-pill">★ 自己ベスト</span> : null}
                       </div>
                       <div className="history-metrics">
-                        {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット ／ 推定1RM{' '}
-                        <strong>{formatNumber(oneRM)}kg</strong> ／ 総ボリューム{' '}
-                        <strong>{formatNumber(volume)}kg</strong>
+                        {w.weight === 0 ? (
+                          <>
+                            {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット（計
+                            {w.reps * w.sets}回） ／ 推定1RM <strong>—</strong> ／ 総ボリューム <strong>—</strong>
+                          </>
+                        ) : (
+                          <>
+                            {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット ／ 推定1RM{' '}
+                            <strong>{formatNumber(oneRM)}kg</strong> ／ 総ボリューム{' '}
+                            <strong>{formatNumber(volume)}kg</strong>
+                          </>
+                        )}
                       </div>
                       {w.memo ? <p className="history-memo">{w.memo}</p> : null}
                     </div>
@@ -271,6 +277,15 @@ export function HistoryView({
               })
             )}
           </div>
+          {filtered.length > visibleCount ? (
+            <button
+              type="button"
+              className="btn-secondary-sm list-load-more-btn"
+              onClick={() => setVisibleCount((prev) => prev + HISTORY_PAGE_SIZE)}
+            >
+              さらに表示（残り {filtered.length - visibleCount} 件）
+            </button>
+          ) : null}
         </div>
       </div>
     </section>

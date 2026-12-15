@@ -220,19 +220,35 @@ export function MachoMemoApp() {
     };
   }, [inWorkout]);
 
+  const prevInWorkoutRef = useRef(inWorkout);
+  const prevEditingIdRef = useRef<string | null>(editingId);
+
   const changingExercise = exerciseChange !== null;
   useEffect(() => {
     if (!inWorkout) return;
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     document.getElementById('record-heading')?.focus({ preventScroll: true });
   }, [inWorkout, changingExercise]);
+
+  useEffect(() => {
+    const leftWorkout = prevInWorkoutRef.current && !inWorkout;
+    const changedEditMode = prevEditingIdRef.current !== editingId;
+    prevInWorkoutRef.current = inWorkout;
+    prevEditingIdRef.current = editingId;
+    if (!tutorialOpen && (leftWorkout || changedEditMode)) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [editingId, inWorkout, tutorialOpen]);
 
   const handleSelectTab = useCallback(
     (tab: TabId, options?: { skipAnimation?: boolean }) => {
       resetVisuals();
       selectTab(tab, options);
+      if (!tutorialOpen && typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
     },
-    [resetVisuals, selectTab]
+    [resetVisuals, selectTab, tutorialOpen]
   );
 
   const handleDeleteHistoryItem = useCallback(
@@ -742,9 +758,6 @@ export function MachoMemoApp() {
       >
         <IntervalTimerDock
           timer={timerCtrl.timer}
-          remSec={timerCtrl.remSec}
-          progressRatio={timerCtrl.progressRatio}
-          isWarning={timerCtrl.isWarning}
           isFlashing={timerCtrl.isFlashing}
           inert={isBackgroundBlocked}
           onToggleRunning={timerCtrl.toggleRunning}

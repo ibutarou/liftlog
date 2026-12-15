@@ -147,9 +147,9 @@ export function BalanceView({
           </div>
           <div id="balanceChartContainer" className="chart-container">
             {balanceChartType === 'radar' ? (
-              <RadarChart parts={stats.parts} metric={balanceMetric} />
+              <RadarChart parts={stats.parts} metric={balanceMetric} hasAnyWorkouts={workouts.length > 0} />
             ) : (
-              <BarChart parts={stats.parts} metric={balanceMetric} />
+              <BarChart parts={stats.parts} metric={balanceMetric} hasAnyWorkouts={workouts.length > 0} />
             )}
           </div>
         </div>

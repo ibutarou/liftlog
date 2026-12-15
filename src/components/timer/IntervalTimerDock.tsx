@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import {
   ChevronDownIcon,
   MinimizeIcon,
@@ -9,15 +10,12 @@ import {
   VolumeOffIcon,
   VolumeOnIcon,
 } from '@/components/icons/UiIcons';
-import { formatTimerSeconds } from '@/lib/calculations';
+import { computeTimerRemainingMs, formatTimerSeconds } from '@/lib/calculations';
 import { TIMER_CONFIG } from '@/lib/constants';
 import type { TimerState } from '@/types/workout';
 
 interface IntervalTimerDockProps {
   timer: TimerState;
-  remSec: number;
-  progressRatio: number;
-  isWarning: boolean;
   isFlashing: boolean;
   inert?: boolean;
   onToggleRunning: () => void;
@@ -35,9 +33,6 @@ const PRESET_SECONDS = [60, 90, 120, 180] as const;
 
 export function IntervalTimerDock({
   timer,
-  remSec,
-  progressRatio,
-  isWarning,
   isFlashing,
   inert = false,
   onToggleRunning,
@@ -50,6 +45,40 @@ export function IntervalTimerDock({
   onClose,
   onSelectPreset,
 }: IntervalTimerDockProps) {
+  const [nowMs, setNowMs] = useState(0);
+
+  useEffect(() => {
+    if (!timer.visible || timer.status !== 'running') return;
+    setNowMs(Date.now());
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, TIMER_CONFIG.tickIntervalMs);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [timer.endTimestamp, timer.status, timer.visible]);
+
+  const effectiveNow =
+    nowMs > 0
+      ? nowMs
+      : timer.endTimestamp !== null
+      ? timer.endTimestamp - timer.remainingMs
+      : 0;
+  const remMs = computeTimerRemainingMs(timer, effectiveNow);
+  const remSec = Math.ceil(remMs / 1000);
+  const totalMs = Math.max(1000, (timer.durationSec || TIMER_CONFIG.defaultDurationSec) * 1000);
+  const progressRatio = timer.status === 'finished' ? 0 : Math.max(0, Math.min(1, remMs / totalMs));
+  const isWarning =
+    (timer.status === 'running' || timer.status === 'paused') &&
+    remSec > 0 &&
+    remSec <= TIMER_CONFIG.warningThresholdSec;
   const isRunning = timer.status === 'running';
   const isFinished = timer.status === 'finished';
   const isCompact = timer.compact;

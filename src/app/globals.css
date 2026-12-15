@@ -2339,6 +2339,15 @@ body.is-modal-open {
   gap: 10px;
 }
 
+.list-load-more-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+}
+
 .history-item-card {
   border: 1px solid var(--border);
   border-radius: 12px;
