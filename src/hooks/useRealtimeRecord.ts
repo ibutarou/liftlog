@@ -9,7 +9,9 @@ import {
   calculateVolume,
   evaluateSessionPR,
   formatLocalDate,
+  formatRealtimeSetValidationError,
   formatSliderWeight,
+  getManualUnfinishedSetIndices,
   getNextSetInitialValues,
   getPreviousSessionSets,
   inheritFromPreviousSet,
@@ -23,6 +25,7 @@ import { clearRealtimeDraft, loadRealtimeDraft, saveRealtimeDraft } from '@/lib/
 import type {
   BodyPartId,
   ConfirmModalOptions,
+  RealtimeFieldError,
   RealtimeSetRow,
   ToastOptions,
   ToastVariant,
@@ -100,10 +103,35 @@ export function useRealtimeRecord({
   const sessionRef = useRef(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [realtimeError, setRealtimeError] = useState('');
+  const [fieldError, setFieldError] = useState<RealtimeFieldError | null>(null);
 
   const inputExerciseRef = useRef<HTMLInputElement | null>(null);
   const draftAppliedRef = useRef(false);
   const preEditSnapshotRef = useRef<PreEditSnapshot | null>(null);
+  const isFinishingRef = useRef(false);
+
+  const clearRealtimeErrors = useCallback(() => {
+    setRealtimeError('');
+    setFieldError(null);
+  }, []);
+
+  const focusRealtimeTarget = useCallback((selector: string, explicitEl?: HTMLElement | null) => {
+    if (typeof document === 'undefined') return;
+    const targetEl = explicitEl ?? document.querySelector(selector);
+    if (!(targetEl instanceof HTMLElement)) return;
+    if (typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    targetEl.focus({ preventScroll: true });
+  }, []);
+
+  const updateSelectedDate = useCallback(
+    (nextDate: string) => {
+      setSelectedDate(nextDate);
+      clearRealtimeErrors();
+    },
+    [clearRealtimeErrors]
+  );
 
   useEffect(() => {
     setSelectedDate((current) => current || formatLocalDate(new Date()));
@@ -176,8 +204,8 @@ export function useRealtimeRecord({
     }
     if (inWorkout) return;
     setExerciseName(rawName);
-    setRealtimeError('');
-  }, [exerciseChange, inWorkout]);
+    clearRealtimeErrors();
+  }, [clearRealtimeErrors, exerciseChange, inWorkout]);
 
   const selectPresetExercise = useCallback(
     (name: string, bodyPartOverride?: BodyPartId) => {
@@ -192,7 +220,7 @@ export function useRealtimeRecord({
         : exerciseChange?.bodyPart ?? selectedBodyPart;
       setSelectedBodyPart(nextPart);
       setExerciseName(trimmed);
-      setRealtimeError('');
+      clearRealtimeErrors();
       if (editingId) return;
 
       sessionRef.current += 1;
@@ -206,7 +234,7 @@ export function useRealtimeRecord({
       setInWorkout(true);
       persistDraftState(nextPart, trimmed, memo, nextSets);
     },
-    [editingId, exerciseChange, inWorkout, memo, persistDraftState, selectedBodyPart, selectedDate, sets, workouts]
+    [clearRealtimeErrors, editingId, exerciseChange, inWorkout, memo, persistDraftState, selectedBodyPart, selectedDate, sets, workouts]
   );
 
   const endWorkout = useCallback(() => {
@@ -219,9 +247,9 @@ export function useRealtimeRecord({
     setMemo('');
     setSets(createDefaultRealtimeSets());
     setActiveWeightIdx(null);
-    setRealtimeError('');
+    clearRealtimeErrors();
     onWorkoutCompleted();
-  }, [onWorkoutCompleted]);
+  }, [clearRealtimeErrors, onWorkoutCompleted]);
 
   const leaveWorkout = useCallback(async () => {
     if (!inWorkout) return;
@@ -257,10 +285,10 @@ export function useRealtimeRecord({
       if (!prevSession || prevSession.sets.every((_, idx) => sets[idx]?.completed)) return;
       const nextSets = applyPreviousSessionField(sets, prevSession, field);
       setSets(nextSets);
-      setRealtimeError('');
+      clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
-    [exerciseName, memo, persistDraftState, selectedBodyPart, sets, workouts]
+    [clearRealtimeErrors, exerciseName, memo, persistDraftState, selectedBodyPart, sets, workouts]
   );
 
   const copySinglePreviousField = useCallback(
@@ -277,10 +305,10 @@ export function useRealtimeRecord({
         };
       });
       setSets(nextSets);
-      setRealtimeError('');
+      clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
-    [exerciseName, memo, persistDraftState, selectedBodyPart, sets, workouts]
+    [clearRealtimeErrors, exerciseName, memo, persistDraftState, selectedBodyPart, sets, workouts]
   );
 
   const inheritPrevRow = useCallback(
@@ -290,10 +318,10 @@ export function useRealtimeRecord({
         rowIdx === idx ? { ...row, isAutoPrefilled: false } : row
       );
       setSets(nextSets);
-      setRealtimeError('');
+      clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
-    [exerciseName, memo, persistDraftState, selectedBodyPart, sets]
+    [clearRealtimeErrors, exerciseName, memo, persistDraftState, selectedBodyPart, sets]
   );
 
   const updateSetField = useCallback(
@@ -302,10 +330,10 @@ export function useRealtimeRecord({
         rowIdx === idx ? { ...row, [field]: value, isAutoPrefilled: false } : row
       );
       setSets(nextSets);
-      setRealtimeError('');
+      clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
-    [exerciseName, memo, persistDraftState, selectedBodyPart, sets]
+    [clearRealtimeErrors, exerciseName, memo, persistDraftState, selectedBodyPart, sets]
   );
 
   const stepSetField = useCallback(
@@ -341,22 +369,20 @@ export function useRealtimeRecord({
       if (row.completed) {
         const nextSets = sets.map((r, rowIdx) => (rowIdx === idx ? { ...r, completed: false } : r));
         setSets(nextSets);
-        setRealtimeError('');
+        clearRealtimeErrors();
         persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
         return;
       }
 
       const check = validateRealtimeSet({ weightRaw: row.weight, repsRaw: row.reps });
       if (!check.valid) {
-        setRealtimeError(check.error);
+        setRealtimeError(formatRealtimeSetValidationError(idx, check));
+        setFieldError({ setIndex: idx, field: check.field });
         const selector =
           check.field === 'reps'
             ? `[data-rt-field="reps"][data-set-idx="${idx}"]`
             : `[data-rt-field="weight"][data-set-idx="${idx}"]`;
-        const targetEl = document.querySelector(selector);
-        if (targetEl instanceof HTMLElement) {
-          targetEl.focus();
-        }
+        focusRealtimeTarget(selector);
         return;
       }
 
@@ -372,14 +398,17 @@ export function useRealtimeRecord({
           : { ...r }
       );
       if (idx + 1 < nextSets.length && !nextSets[idx + 1].completed) {
-        nextSets = inheritFromPreviousSet(nextSets, idx + 1, { onlyIfEmpty: true });
+        nextSets = inheritFromPreviousSet(nextSets, idx + 1, {
+          onlyIfEmpty: true,
+          markAutoPrefilled: true,
+        });
       }
 
       setSets(nextSets);
       if (activeWeightIdx === idx) {
         setActiveWeightIdx(null);
       }
-      setRealtimeError('');
+      clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
 
       if (timerAutoStart && !editingId) {
@@ -388,8 +417,10 @@ export function useRealtimeRecord({
     },
     [
       activeWeightIdx,
+      clearRealtimeErrors,
       editingId,
       exerciseName,
+      focusRealtimeTarget,
       memo,
       onTimerAutoStart,
       persistDraftState,
@@ -431,7 +462,7 @@ export function useRealtimeRecord({
       const nextSets = sets.filter((_, rowIdx) => rowIdx !== idx);
       setSets(nextSets);
       setActiveWeightIdx(null);
-      setRealtimeError('');
+      clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
 
       showToast(`${idx + 1}セット目を削除しました`, false, {
@@ -450,7 +481,7 @@ export function useRealtimeRecord({
         },
       });
     },
-    [confirmAction, exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast]
+    [clearRealtimeErrors, confirmAction, exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast]
   );
 
   const resetFormToCreateMode = useCallback((nextDate?: string) => {
@@ -462,13 +493,13 @@ export function useRealtimeRecord({
     if (nextDate !== undefined) {
       setSelectedDate(nextDate);
     }
-    setRealtimeError('');
+    clearRealtimeErrors();
     setActiveWeightIdx(null);
     setMemo('');
     setExerciseName('');
     setSelectedBodyPart('chest');
     setSets(createDefaultRealtimeSets());
-  }, []);
+  }, [clearRealtimeErrors]);
 
   const exitEditMode = useCallback(() => {
     const snapshot = preEditSnapshotRef.current;
@@ -476,7 +507,7 @@ export function useRealtimeRecord({
     sessionRef.current += 1;
     setEditingId(null);
     setExerciseChange(null);
-    setRealtimeError('');
+    clearRealtimeErrors();
     setActiveWeightIdx(null);
 
     if (snapshot) {
@@ -496,7 +527,7 @@ export function useRealtimeRecord({
     setSets(createDefaultRealtimeSets());
     setInWorkout(false);
     return false;
-  }, []);
+  }, [clearRealtimeErrors]);
 
   const startEditWorkout = useCallback(
     (id: string) => {
@@ -531,18 +562,19 @@ export function useRealtimeRecord({
       }));
       setSets(editSets);
       setActiveWeightIdx(null);
-      setRealtimeError('');
+      clearRealtimeErrors();
 
       onEditStarted();
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [editingId, exerciseName, inWorkout, memo, onEditStarted, selectedBodyPart, selectedDate, sets, workouts]
+    [clearRealtimeErrors, editingId, exerciseName, inWorkout, memo, onEditStarted, selectedBodyPart, selectedDate, sets, workouts]
   );
 
-  const handleFinishWorkout = useCallback(() => {
-    setRealtimeError('');
+  const handleFinishWorkout = useCallback(async () => {
+    if (isFinishingRef.current) return;
+    clearRealtimeErrors();
     const result = buildWorkoutsFromRealtimeSets({
       date: selectedDate,
       bodyPart: selectedBodyPart,
@@ -553,10 +585,41 @@ export function useRealtimeRecord({
 
     if (!result.valid) {
       setRealtimeError(result.error);
-      if (!exerciseName.trim() && inputExerciseRef.current) {
-        inputExerciseRef.current.focus();
+      if (
+        (result.field === 'weight' || result.field === 'reps' || result.field === 'completed') &&
+        typeof result.setIndex === 'number'
+      ) {
+        setFieldError({ setIndex: result.setIndex, field: result.field });
+        const selector =
+          result.field === 'completed'
+            ? `[data-toggle-set-idx="${result.setIndex}"]`
+            : `[data-rt-field="${result.field}"][data-set-idx="${result.setIndex}"]`;
+        focusRealtimeTarget(selector);
+      } else if (result.field === 'date') {
+        focusRealtimeTarget('#inputDate');
+      } else if (result.field === 'exerciseName') {
+        focusRealtimeTarget('#inputExercise', inputExerciseRef.current);
       }
       return;
+    }
+
+    const manualUnfinishedIndices = getManualUnfinishedSetIndices(sets);
+    if (manualUnfinishedIndices.length > 0) {
+      const labels = manualUnfinishedIndices.map((idx) => `${idx + 1}セット目`).join('・');
+      isFinishingRef.current = true;
+      let ok = false;
+      try {
+        ok = await confirmAction({
+          title: '未完了のセットがあります',
+          message: `手入力された未完了セット（${labels}）は保存されません。\n完了済みの ${result.totalSets}セットのみ保存しますか？`,
+          cancelLabel: '入力に戻る',
+          confirmLabel: '完了済みセットのみ保存',
+          isDanger: false,
+        });
+      } finally {
+        isFinishingRef.current = false;
+      }
+      if (!ok) return;
     }
 
     const firstRec = result.records[0];
@@ -593,10 +656,13 @@ export function useRealtimeRecord({
       );
     }
   }, [
+    clearRealtimeErrors,
+    confirmAction,
     editingId,
     endWorkout,
     exitEditMode,
     exerciseName,
+    focusRealtimeTarget,
     memo,
     onAddBatch,
     onExerciseSaved,
@@ -643,7 +709,7 @@ export function useRealtimeRecord({
     beginExerciseChange,
     leaveWorkout,
     selectedDate,
-    setSelectedDate,
+    setSelectedDate: updateSelectedDate,
     selectedBodyPart,
     setSelectedBodyPart,
     exerciseName,
@@ -651,6 +717,7 @@ export function useRealtimeRecord({
     sets,
     activeWeightIdx,
     setActiveWeightIdx,
+    fieldError,
     editingId,
     realtimeError,
     setRealtimeError,

@@ -85,7 +85,12 @@ export function WeightSliderPanel({
     : '';
 
   return (
-    <div className="rt-weight-slider-panel" data-weight-slider-panel={setIndex} hidden={!isOpen}>
+    <div
+      id={`weightSliderPanel-${setIndex}`}
+      className="rt-weight-slider-panel"
+      data-weight-slider-panel={setIndex}
+      hidden={!isOpen}
+    >
       <div className="rt-slider-head">
         <span className="rt-slider-title">重量スライダー</span>
         <strong className="rt-slider-val" data-slider-val-label={setIndex}>

@@ -28,11 +28,13 @@ import {
   evaluateSwipeNavigation,
   filterWorkoutsByPeriod,
   formatLocalDate,
+  formatRealtimeSetValidationError,
   formatSliderWeight,
   formatTimerSeconds,
   formatWeightDisplay,
   generateBalanceAdvice,
   getExerciseHistoryForPeriod,
+  getManualUnfinishedSetIndices,
   hasUnsavedWorkoutInput,
   getExerciseHistoryWithPR,
   getNextSetInitialValues,
@@ -640,6 +642,111 @@ describe('calculations and chart helpers', () => {
     expect(hasUnsavedWorkoutInput([{ ...row, reps: '1' }], '')).toBe(true);
     expect(hasUnsavedWorkoutInput([{ ...row, completed: true, isAutoPrefilled: true }], '')).toBe(true);
     expect(hasUnsavedWorkoutInput([row], 'フォーム確認')).toBe(true);
+  });
+
+  it('getManualUnfinishedSetIndices detects only manually entered unfinished sets and respects auto-inherited empty rows', () => {
+    const rows = [
+      { weight: '60', reps: '10', completed: true, isAutoPrefilled: false },
+      { weight: '60', reps: '10', completed: false, isAutoPrefilled: true },
+      { weight: '', reps: '', completed: false },
+      { weight: '0', reps: '', completed: false },
+      { weight: '', reps: '8', completed: false, isAutoPrefilled: false },
+      { weight: '70', reps: '6', completed: false },
+    ];
+    expect(getManualUnfinishedSetIndices(rows)).toEqual([3, 4, 5]);
+
+    // Auto-inheriting into a completely empty next row marks it as auto-prefilled so it is excluded from C-02 prompt
+    const afterComplete = inheritFromPreviousSet(
+      [
+        { weight: '60', reps: '10', completed: true, isAutoPrefilled: false },
+        { weight: '', reps: '', completed: false },
+        { weight: '65', reps: '', completed: false },
+      ],
+      1,
+      { onlyIfEmpty: true, markAutoPrefilled: true }
+    );
+    expect(afterComplete[1]).toEqual({ weight: '60', reps: '10', completed: false, isAutoPrefilled: true });
+    expect(getManualUnfinishedSetIndices(afterComplete)).toEqual([2]);
+
+    // Filling only the missing reps on a row with manual weight keeps it treated as manual input
+    const partialInherit = inheritFromPreviousSet(
+      [
+        { weight: '60', reps: '10', completed: true, isAutoPrefilled: false },
+        { weight: '65', reps: '', completed: false },
+      ],
+      1,
+      { onlyIfEmpty: true, markAutoPrefilled: true }
+    );
+    expect(partialInherit[1]).toEqual({ weight: '65', reps: '10', completed: false });
+    expect(getManualUnfinishedSetIndices(partialInherit)).toEqual([1]);
+  });
+
+  it('buildWorkoutsFromRealtimeSets identifies exact original setIndex and field for validation errors', () => {
+    const noDate = buildWorkoutsFromRealtimeSets({
+      date: '',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [{ weight: '60', reps: '10', completed: true }],
+    });
+    expect(noDate).toMatchObject({ valid: false, field: 'date' });
+
+    const noName = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: '  ',
+      sets: [{ weight: '60', reps: '10', completed: true }],
+    });
+    expect(noName).toMatchObject({ valid: false, field: 'exerciseName' });
+
+    const noCompleted = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [{ weight: '60', reps: '10', completed: false }],
+    });
+    expect(noCompleted).toMatchObject({ valid: false, field: 'completed', setIndex: 0 });
+
+    const badWeightAtSet4 = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [
+        { weight: '60', reps: '10', completed: true },
+        { weight: '', reps: '', completed: false },
+        { weight: '65', reps: '8', completed: true },
+        { weight: '', reps: '8', completed: true },
+      ],
+    });
+    expect(badWeightAtSet4).toMatchObject({
+      valid: false,
+      field: 'weight',
+      setIndex: 3,
+      error: expect.stringContaining('4セット目の重量'),
+    });
+
+    const badRepsAtSet3 = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [
+        { weight: '60', reps: '10', completed: true },
+        { weight: '60', reps: '10', completed: false },
+        { weight: '65', reps: '0', completed: true },
+      ],
+    });
+    expect(badRepsAtSet3).toMatchObject({
+      valid: false,
+      field: 'reps',
+      setIndex: 2,
+      error: expect.stringContaining('3セット目の回数'),
+    });
+
+    const formatted = formatRealtimeSetValidationError(1, {
+      valid: false,
+      field: 'reps',
+      error: 'dummy',
+    });
+    expect(formatted).toContain('2セット目の回数');
   });
 
   it('applyPreviousSessionField copies weight and reps independently and expands set count when needed', () => {

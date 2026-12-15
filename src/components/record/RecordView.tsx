@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { EmptyDumbbellIcon, PlateDiscIcon, TimerIcon } from '@/components/icons/UiIcons';
 import { ExerciseCombobox } from '@/components/record/ExerciseCombobox';
 import { RealtimeSetRow } from '@/components/record/RealtimeSetRow';
@@ -18,6 +18,7 @@ import type {
   ExercisePresetsMap,
   PlateCalculatorPrefs,
   PreviousSessionResult,
+  RealtimeFieldError,
   RealtimeSetRow as RealtimeSetRowType,
   Workout,
 } from '@/types/workout';
@@ -52,6 +53,7 @@ interface RecordViewProps {
   sets: ReadonlyArray<RealtimeSetRowType>;
   activeWeightIdx: number | null;
   setActiveWeightIdx: (idx: number | null) => void;
+  fieldError: RealtimeFieldError | null;
   editingId: string | null;
   prevSession: PreviousSessionResult | null;
   progressStats: {
@@ -109,6 +111,7 @@ export function RecordView({
   sets,
   activeWeightIdx,
   setActiveWeightIdx,
+  fieldError,
   editingId,
   prevSession,
   progressStats,
@@ -131,20 +134,6 @@ export function RecordView({
   onStartEditWorkout,
 }: RecordViewProps) {
   const setsListRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (activeWeightIdx === null) return;
-    const handlePointerDownOutside = (ev: PointerEvent) => {
-      if (!(ev.target instanceof HTMLElement)) return;
-      if (!ev.target.closest('.rt-set-row.is-weight-open')) {
-        setActiveWeightIdx(null);
-      }
-    };
-    document.addEventListener('pointerdown', handlePointerDownOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDownOutside);
-    };
-  }, [activeWeightIdx, setActiveWeightIdx]);
 
   const partObj = BODY_PART_MAP[selectedBodyPart];
   const currentPresets = Array.isArray(exercisePresets[selectedBodyPart])
@@ -440,9 +429,10 @@ export function RecordView({
                         hasPrevRowValues={hasPrevRowValues}
                         canRemove={sets.length > 1}
                         isSliderOpen={activeWeightIdx === idx}
+                        errorField={fieldError && fieldError.setIndex === idx ? fieldError.field : null}
                         platePrefs={platePrefs}
                         onOpenPlateCalc={(rowIdx) => onOpenPlateCalc(rowIdx)}
-                        onOpenSlider={(rowIdx) => setActiveWeightIdx(rowIdx)}
+                        onToggleSlider={(rowIdx) => setActiveWeightIdx(activeWeightIdx === rowIdx ? null : rowIdx)}
                         onCloseSlider={() => setActiveWeightIdx(null)}
                         onFieldChange={onFieldChange}
                         onStepField={onStepField}

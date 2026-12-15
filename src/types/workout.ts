@@ -63,6 +63,11 @@ export interface RealtimeSetRow {
   isAutoPrefilled?: boolean;
 }
 
+export interface RealtimeFieldError {
+  setIndex: number;
+  field: 'weight' | 'reps' | 'completed';
+}
+
 export interface RealtimeDraft {
   date?: string;
   bodyPart: BodyPartId;
@@ -331,7 +336,12 @@ export type BuildWorkoutsFromRealtimeResult =
       totalVolume: number;
       bestOneRM: number;
     }
-  | { valid: false; error: string };
+  | {
+      valid: false;
+      error: string;
+      field?: 'date' | 'exerciseName' | 'weight' | 'reps' | 'completed';
+      setIndex?: number;
+    };
 
 export type ParseWorkoutsResult =
   | {

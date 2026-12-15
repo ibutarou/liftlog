@@ -1122,6 +1122,17 @@ export function validateRealtimeSet({
   return { valid: true, weight, reps };
 }
 
+export function formatRealtimeSetValidationError(
+  setIndex: number,
+  check: Extract<RealtimeSetValidationResult, { valid: false }>
+): string {
+  const setNo = setIndex + 1;
+  if (check.field === 'weight') {
+    return `${setNo}セット目の重量は0以上の数値を入力してください（自重は0）。`;
+  }
+  return `${setNo}セット目の回数は1以上の整数を入力してください。`;
+}
+
 /**
  * Builds standard Workout payload records from checked realtime set rows.
  * Merges consecutive identical (weight, reps) sets to keep history/charts clean.
@@ -1140,29 +1151,43 @@ export function buildWorkoutsFromRealtimeSets({
   memo?: string;
 }): BuildWorkoutsFromRealtimeResult {
   if (!date || typeof date !== 'string' || !date.trim()) {
-    return { valid: false, error: '日付を入力してください。' };
+    return { valid: false, field: 'date', error: '日付を入力してください。' };
   }
   const trimmedName = typeof exerciseName === 'string' ? exerciseName.trim() : '';
   if (!trimmedName) {
-    return { valid: false, error: '種目名を入力または選択してください。' };
+    return { valid: false, field: 'exerciseName', error: '種目名を入力または選択してください。' };
   }
 
-  const completedRows = (Array.isArray(sets) ? sets : []).filter((row) => row && row.completed);
-  if (completedRows.length === 0) {
+  const rows = Array.isArray(sets) ? sets : [];
+  const completedEntries: Array<{ row: RealtimeSetRow; index: number }> = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i] && rows[i].completed) {
+      completedEntries.push({ row: rows[i], index: i });
+    }
+  }
+  if (completedEntries.length === 0) {
+    const firstUnfinishedIdx = rows.findIndex((row) => row && !row.completed);
     return {
       valid: false,
+      field: 'completed',
+      setIndex: firstUnfinishedIdx >= 0 ? firstUnfinishedIdx : 0,
       error: '完了チェック済みのセットがありません。1セット以上チェックしてから完了してください。',
     };
   }
 
   const validatedSets: PreviousSessionSet[] = [];
-  for (let i = 0; i < completedRows.length; i += 1) {
+  for (const entry of completedEntries) {
     const check = validateRealtimeSet({
-      weightRaw: completedRows[i].weight,
-      repsRaw: completedRows[i].reps,
+      weightRaw: entry.row.weight,
+      repsRaw: entry.row.reps,
     });
     if (!check.valid) {
-      return { valid: false, error: check.error };
+      return {
+        valid: false,
+        field: check.field,
+        setIndex: entry.index,
+        error: formatRealtimeSetValidationError(entry.index, check),
+      };
     }
     validatedSets.push({ weight: check.weight, reps: check.reps });
   }
@@ -1211,10 +1236,25 @@ export function buildWorkoutsFromRealtimeSets({
   };
 }
 
+export function isManualRealtimeSetInput(row: RealtimeSetRow | null | undefined): boolean {
+  if (!row) return false;
+  return !row.isAutoPrefilled && Boolean(String(row.weight ?? '').trim() || String(row.reps ?? '').trim());
+}
+
+export function getManualUnfinishedSetIndices(sets: ReadonlyArray<RealtimeSetRow>): number[] {
+  if (!Array.isArray(sets)) return [];
+  const indices: number[] = [];
+  for (let i = 0; i < sets.length; i += 1) {
+    const row = sets[i];
+    if (row && !row.completed && isManualRealtimeSetInput(row)) {
+      indices.push(i);
+    }
+  }
+  return indices;
+}
+
 export function hasUnsavedWorkoutInput(sets: ReadonlyArray<RealtimeSetRow>, memo: string): boolean {
-  return Boolean(memo.trim()) || sets.some((row) =>
-    row.completed || (!row.isAutoPrefilled && Boolean(row.weight.trim() || row.reps.trim()))
-  );
+  return Boolean(memo.trim()) || sets.some((row) => row.completed || isManualRealtimeSetInput(row));
 }
 
 /**
@@ -1331,7 +1371,7 @@ export function getNextSetInitialValues(
 export function inheritFromPreviousSet(
   sets: ReadonlyArray<RealtimeSetRow>,
   targetIdx: number,
-  { onlyIfEmpty = false }: { onlyIfEmpty?: boolean } = {}
+  { onlyIfEmpty = false, markAutoPrefilled = false }: { onlyIfEmpty?: boolean; markAutoPrefilled?: boolean } = {}
 ): RealtimeSetRow[] {
   if (!Array.isArray(sets)) return [];
   const next = sets.map((s) => ({ ...s }));
@@ -1343,12 +1383,19 @@ export function inheritFromPreviousSet(
   const prevReps = prev && prev.reps !== undefined && prev.reps !== null ? String(prev.reps).trim() : '';
   const currWeight = curr && curr.weight !== undefined && curr.weight !== null ? String(curr.weight).trim() : '';
   const currReps = curr && curr.reps !== undefined && curr.reps !== null ? String(curr.reps).trim() : '';
+  const wasCompletelyEmpty = currWeight === '' && currReps === '';
+  let changed = false;
 
   if (prevWeight !== '' && (!onlyIfEmpty || currWeight === '')) {
     curr.weight = prevWeight;
+    changed = true;
   }
   if (prevReps !== '' && (!onlyIfEmpty || currReps === '')) {
     curr.reps = prevReps;
+    changed = true;
+  }
+  if (markAutoPrefilled && wasCompletelyEmpty && changed) {
+    curr.isAutoPrefilled = true;
   }
   return next;
 }

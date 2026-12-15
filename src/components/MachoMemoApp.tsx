@@ -88,6 +88,7 @@ export function MachoMemoApp() {
   const plateCalcReturnFocusRef = useRef<HTMLElement | null>(null);
   const settingsBtnRef = useRef<HTMLButtonElement | null>(null);
   const importBtnRef = useRef<HTMLButtonElement | null>(null);
+  const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const tutorialReturnTabRef = useRef<TabId>('record');
   const tutorialReplayModeRef = useRef(false);
 
@@ -174,6 +175,27 @@ export function MachoMemoApp() {
     document.documentElement.classList.toggle('is-modal-open', isAnyModalOpen);
     document.body.classList.toggle('is-modal-open', isAnyModalOpen);
   }, [isAnyModalOpen]);
+
+  useEffect(() => {
+    const el = bottomDockRef.current;
+    if (!el) return;
+    const syncDockHeight = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      document.documentElement.style.setProperty('--bottom-dock-height', `${height}px`);
+    };
+    syncDockHeight();
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        document.documentElement.style.removeProperty('--bottom-dock-height');
+      };
+    }
+    const observer = new ResizeObserver(syncDockHeight);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty('--bottom-dock-height');
+    };
+  }, []);
 
   const onWorkoutBack = useEffectEvent(() => {
     if (confirmOpen) cancelConfirm();
@@ -631,6 +653,7 @@ export function MachoMemoApp() {
             sets={recordCtrl.sets}
             activeWeightIdx={recordCtrl.activeWeightIdx}
             setActiveWeightIdx={recordCtrl.setActiveWeightIdx}
+            fieldError={recordCtrl.fieldError}
             editingId={recordCtrl.editingId}
             prevSession={recordCtrl.prevSession}
             progressStats={recordCtrl.progressStats}
@@ -708,35 +731,40 @@ export function MachoMemoApp() {
         </div>
       </main>
 
-      {showSaveBar ? (
-        <StickySaveBar
-          completedCount={recordCtrl.progressStats.completedCount}
-          totalCount={recordCtrl.progressStats.totalCount}
-          completedVolume={recordCtrl.progressStats.completedVolume}
-          editingId={recordCtrl.editingId}
-          realtimeError={recordCtrl.realtimeError || historyError}
-          onFinish={recordCtrl.handleFinishWorkout}
+      <div
+        ref={bottomDockRef}
+        className={`bottom-dock-stack${showSaveBar ? ' has-save-bar' : ''}${timerCtrl.timer.visible ? ' has-timer' : ''}${timerCtrl.timer.visible && timerCtrl.timer.compact ? ' is-timer-compact' : ''}`}
+      >
+        <IntervalTimerDock
+          timer={timerCtrl.timer}
+          remSec={timerCtrl.remSec}
+          progressRatio={timerCtrl.progressRatio}
+          isWarning={timerCtrl.isWarning}
+          isFlashing={timerCtrl.isFlashing}
           inert={isAnyModalOpen}
+          onToggleRunning={timerCtrl.toggleRunning}
+          onAdjust={timerCtrl.adjust}
+          onReset={timerCtrl.reset}
+          onToggleMute={timerCtrl.toggleMute}
+          onToggleExpandMobile={timerCtrl.toggleExpandMobile}
+          onToggleCompact={timerCtrl.toggleCompact}
+          onExpandFromCompact={timerCtrl.expandFromCompact}
+          onClose={timerCtrl.close}
+          onSelectPreset={(sec) => timerCtrl.start(sec)}
         />
-      ) : null}
 
-      <IntervalTimerDock
-        timer={timerCtrl.timer}
-        remSec={timerCtrl.remSec}
-        progressRatio={timerCtrl.progressRatio}
-        isWarning={timerCtrl.isWarning}
-        isFlashing={timerCtrl.isFlashing}
-        inert={isAnyModalOpen}
-        onToggleRunning={timerCtrl.toggleRunning}
-        onAdjust={timerCtrl.adjust}
-        onReset={timerCtrl.reset}
-        onToggleMute={timerCtrl.toggleMute}
-        onToggleExpandMobile={timerCtrl.toggleExpandMobile}
-        onToggleCompact={timerCtrl.toggleCompact}
-        onExpandFromCompact={timerCtrl.expandFromCompact}
-        onClose={timerCtrl.close}
-        onSelectPreset={(sec) => timerCtrl.start(sec)}
-      />
+        {showSaveBar ? (
+          <StickySaveBar
+            completedCount={recordCtrl.progressStats.completedCount}
+            totalCount={recordCtrl.progressStats.totalCount}
+            completedVolume={recordCtrl.progressStats.completedVolume}
+            editingId={recordCtrl.editingId}
+            realtimeError={recordCtrl.realtimeError || historyError}
+            onFinish={recordCtrl.handleFinishWorkout}
+            inert={isAnyModalOpen}
+          />
+        ) : null}
+      </div>
 
       {!inWorkout && <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isAnyModalOpen} />}
 
