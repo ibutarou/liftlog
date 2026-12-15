@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildWorkoutsFromRealtimeSets } from '@/lib/calculations';
+import { buildWorkoutsFromRealtimeSets, hasUnsavedWorkoutInput } from '@/lib/calculations';
 import { CURRENT_SCHEMA_VERSION, STORAGE_KEYS } from '@/lib/constants';
 import {
   addPresetExercise,
@@ -238,6 +238,125 @@ describe('storage and JSON import/export', () => {
     expect(loadedDraft?.sets[0].completed).toBe(true);
     clearRealtimeDraft();
     expect(loadRealtimeDraft()).toBeNull();
+  });
+
+  describe('realtimeDraft date and isAutoPrefilled persistence', () => {
+    it('persists and restores valid date and isAutoPrefilled flags accurately across reload', () => {
+      saveRealtimeDraft({
+        date: '2026-12-10',
+        bodyPart: 'legs',
+        exerciseName: 'スクワット',
+        memo: '深さ意識',
+        sets: [
+          { weight: '80', reps: '8', completed: true, isAutoPrefilled: false },
+          { weight: '80', reps: '8', completed: false, isAutoPrefilled: true },
+          { weight: '85', reps: '6', completed: false },
+        ],
+      });
+
+      const loaded = loadRealtimeDraft();
+      expect(loaded).toEqual({
+        date: '2026-12-10',
+        bodyPart: 'legs',
+        exerciseName: 'スクワット',
+        memo: '深さ意識',
+        sets: [
+          { weight: '80', reps: '8', completed: true },
+          { weight: '80', reps: '8', completed: false, isAutoPrefilled: true },
+          { weight: '85', reps: '6', completed: false },
+        ],
+      });
+
+      // Auto-prefilled-only draft stays non-dirty after round-trip (H-05 / C-02 alignment).
+      saveRealtimeDraft({
+        date: '2026-12-10',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        memo: '',
+        sets: [
+          { weight: '60', reps: '10', completed: false, isAutoPrefilled: true },
+          { weight: '60', reps: '10', completed: false, isAutoPrefilled: true },
+        ],
+      });
+      const autoOnly = loadRealtimeDraft();
+      expect(autoOnly?.date).toBe('2026-12-10');
+      expect(hasUnsavedWorkoutInput(autoOnly!.sets, autoOnly!.memo)).toBe(false);
+
+      // Manual edit in one row stays protected after round-trip while other rows keep isAutoPrefilled.
+      saveRealtimeDraft({
+        date: '2026-12-10',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        memo: '',
+        sets: [
+          { weight: '62.5', reps: '10', completed: false, isAutoPrefilled: false },
+          { weight: '60', reps: '10', completed: false, isAutoPrefilled: true },
+        ],
+      });
+      const mixed = loadRealtimeDraft();
+      expect(mixed?.sets[0].isAutoPrefilled).toBeUndefined();
+      expect(mixed?.sets[1].isAutoPrefilled).toBe(true);
+      expect(hasUnsavedWorkoutInput(mixed!.sets, mixed!.memo)).toBe(true);
+    });
+
+    it('keeps backward compatibility with legacy drafts and ignores invalid dates or malformed flags safely', () => {
+      // Legacy draft without date or isAutoPrefilled
+      setGlobalLocalStorage(
+        createMockStorage({
+          [STORAGE_KEYS.realtimeDraft]: JSON.stringify({
+            bodyPart: 'back',
+            exerciseName: 'デッドリフト',
+            memo: '旧形式',
+            sets: [{ weight: '100', reps: '5', completed: false }],
+          }),
+        })
+      );
+      const legacy = loadRealtimeDraft();
+      expect(legacy).toEqual({
+        bodyPart: 'back',
+        exerciseName: 'デッドリフト',
+        memo: '旧形式',
+        sets: [{ weight: '100', reps: '5', completed: false }],
+      });
+      expect(legacy?.date).toBeUndefined();
+      // Legacy rows without isAutoPrefilled default to manual (safe side for discard protection).
+      expect(hasUnsavedWorkoutInput(legacy!.sets, legacy!.memo)).toBe(true);
+
+      // Corrupt date & non-boolean isAutoPrefilled are sanitized without losing sets
+      for (const badDate of ['2026-02-31', '2026-13-01', 'invalid-date', '', 12345]) {
+        setGlobalLocalStorage(
+          createMockStorage({
+            [STORAGE_KEYS.realtimeDraft]: JSON.stringify({
+              date: badDate,
+              bodyPart: 'chest',
+              exerciseName: 'ベンチプレス',
+              memo: '',
+              sets: [{ weight: '60', reps: '10', completed: false, isAutoPrefilled: 'true' }],
+            }),
+          })
+        );
+        const sanitized = loadRealtimeDraft();
+        expect(sanitized?.date).toBeUndefined();
+        expect(sanitized?.exerciseName).toBe('ベンチプレス');
+        expect(sanitized?.sets[0].isAutoPrefilled).toBeUndefined();
+      }
+
+      // saveRealtimeDraft also strips invalid dates before persisting
+      saveRealtimeDraft({
+        date: '2026-02-31',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        memo: '',
+        sets: [{ weight: '60', reps: '10', completed: false }],
+      });
+      expect(loadRealtimeDraft()?.date).toBeUndefined();
+
+      // Malformed top-level JSON structures return null safely
+      for (const badRaw of ['[]', '{broken', JSON.stringify({ sets: [] })]) {
+        setGlobalLocalStorage(createMockStorage({ [STORAGE_KEYS.realtimeDraft]: badRaw }));
+        expect(loadRealtimeDraft()).toBeNull();
+      }
+    });
   });
 
   it('sanitizeWorkout rejects impossible calendar dates while keeping valid records intact', () => {

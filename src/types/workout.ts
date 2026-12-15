@@ -64,6 +64,7 @@ export interface RealtimeSetRow {
 }
 
 export interface RealtimeDraft {
+  date?: string;
   bodyPart: BodyPartId;
   exerciseName: string;
   memo: string;

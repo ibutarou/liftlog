@@ -52,6 +52,15 @@ function initialSetsForExercise(workouts: ReadonlyArray<Workout>, name: string) 
   }));
 }
 
+interface PreEditSnapshot {
+  date: string;
+  bodyPart: BodyPartId;
+  exerciseName: string;
+  memo: string;
+  sets: RealtimeSetRow[];
+  inWorkout: boolean;
+}
+
 export interface UseRealtimeRecordParams {
   workouts: ReadonlyArray<Workout>;
   hydrated: boolean;
@@ -94,9 +103,10 @@ export function useRealtimeRecord({
 
   const inputExerciseRef = useRef<HTMLInputElement | null>(null);
   const draftAppliedRef = useRef(false);
+  const preEditSnapshotRef = useRef<PreEditSnapshot | null>(null);
 
   useEffect(() => {
-    setSelectedDate(formatLocalDate(new Date()));
+    setSelectedDate((current) => current || formatLocalDate(new Date()));
   }, []);
 
   useEffect(() => {
@@ -105,6 +115,9 @@ export function useRealtimeRecord({
     const savedDraft = loadRealtimeDraft();
     if (!savedDraft) return;
 
+    if (savedDraft.date) {
+      setSelectedDate(savedDraft.date);
+    }
     setSelectedBodyPart(savedDraft.bodyPart);
     setExerciseName(savedDraft.exerciseName);
     setMemo(savedDraft.memo);
@@ -127,17 +140,19 @@ export function useRealtimeRecord({
       nextExerciseName: string,
       nextMemo: string,
       nextSets: ReadonlyArray<RealtimeSetRow>,
-      currentEditingId: string | null = editingId
+      currentEditingId: string | null = editingId,
+      nextDate: string = selectedDate
     ) => {
       if (currentEditingId) return;
       saveRealtimeDraft({
+        date: nextDate,
         bodyPart: nextBodyPart,
         exerciseName: nextExerciseName.trim(),
         memo: nextMemo,
         sets: [...nextSets],
       });
     },
-    [editingId]
+    [editingId, selectedDate]
   );
 
   const beginExerciseChange = useCallback(() => {
@@ -195,9 +210,11 @@ export function useRealtimeRecord({
   );
 
   const endWorkout = useCallback(() => {
+    preEditSnapshotRef.current = null;
     sessionRef.current += 1;
     clearRealtimeDraft();
     setInWorkout(false);
+    setExerciseChange(null);
     setExerciseName('');
     setMemo('');
     setSets(createDefaultRealtimeSets());
@@ -436,10 +453,15 @@ export function useRealtimeRecord({
     [confirmAction, exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast]
   );
 
-  const resetFormToCreateMode = useCallback(() => {
+  const resetFormToCreateMode = useCallback((nextDate?: string) => {
+    preEditSnapshotRef.current = null;
     sessionRef.current += 1;
     setInWorkout(false);
+    setExerciseChange(null);
     setEditingId(null);
+    if (nextDate !== undefined) {
+      setSelectedDate(nextDate);
+    }
     setRealtimeError('');
     setActiveWeightIdx(null);
     setMemo('');
@@ -448,12 +470,53 @@ export function useRealtimeRecord({
     setSets(createDefaultRealtimeSets());
   }, []);
 
+  const exitEditMode = useCallback(() => {
+    const snapshot = preEditSnapshotRef.current;
+    preEditSnapshotRef.current = null;
+    sessionRef.current += 1;
+    setEditingId(null);
+    setExerciseChange(null);
+    setRealtimeError('');
+    setActiveWeightIdx(null);
+
+    if (snapshot) {
+      setSelectedDate(snapshot.date || formatLocalDate(new Date()));
+      setSelectedBodyPart(BODY_PART_MAP[snapshot.bodyPart] ? snapshot.bodyPart : 'chest');
+      setExerciseName(snapshot.exerciseName);
+      setMemo(snapshot.memo);
+      setSets(snapshot.sets.length > 0 ? snapshot.sets.map((row) => ({ ...row })) : createDefaultRealtimeSets());
+      setInWorkout(snapshot.inWorkout);
+      return snapshot.inWorkout;
+    }
+
+    setSelectedDate(formatLocalDate(new Date()));
+    setSelectedBodyPart('chest');
+    setExerciseName('');
+    setMemo('');
+    setSets(createDefaultRealtimeSets());
+    setInWorkout(false);
+    return false;
+  }, []);
+
   const startEditWorkout = useCallback(
     (id: string) => {
       const target = workouts.find((w) => w.id === id);
       if (!target) return;
 
+      if (!editingId) {
+        preEditSnapshotRef.current = {
+          date: selectedDate,
+          bodyPart: selectedBodyPart,
+          exerciseName,
+          memo,
+          sets: sets.map((row) => ({ ...row })),
+          inWorkout,
+        };
+      }
+
       sessionRef.current += 1;
+      setInWorkout(false);
+      setExerciseChange(null);
       setEditingId(target.id);
       setSelectedDate(target.date);
       setSelectedBodyPart(BODY_PART_MAP[target.bodyPart] ? target.bodyPart : 'chest');
@@ -475,7 +538,7 @@ export function useRealtimeRecord({
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [onEditStarted, workouts]
+    [editingId, exerciseName, inWorkout, memo, onEditStarted, selectedBodyPart, selectedDate, sets, workouts]
   );
 
   const handleFinishWorkout = useCallback(() => {
@@ -506,8 +569,10 @@ export function useRealtimeRecord({
 
     onExerciseSaved(firstRec.exerciseName);
     if (editingId) {
-      resetFormToCreateMode();
-      onWorkoutCompleted();
+      const restoredInWorkout = exitEditMode();
+      if (!restoredInWorkout) {
+        onWorkoutCompleted();
+      }
       if (save.status === 'saved') showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
       return;
     }
@@ -530,7 +595,7 @@ export function useRealtimeRecord({
   }, [
     editingId,
     endWorkout,
-    resetFormToCreateMode,
+    exitEditMode,
     exerciseName,
     memo,
     onAddBatch,
@@ -607,6 +672,7 @@ export function useRealtimeRecord({
     addSetRow,
     removeSetRow,
     resetFormToCreateMode,
+    exitEditMode,
     startEditWorkout,
     handleFinishWorkout,
   };

@@ -749,6 +749,19 @@ export function savePlatePrefs(prefs: Partial<PlateCalculatorPrefs>): PlateCalcu
   return normalized;
 }
 
+function sanitizeRealtimeDraftRow(rawRow: unknown): RealtimeSetRow {
+  const row = rawRow && typeof rawRow === 'object' ? (rawRow as Record<string, unknown>) : null;
+  const nextRow: RealtimeSetRow = {
+    weight: row && row.weight !== undefined && row.weight !== null ? String(row.weight) : '',
+    reps: row && row.reps !== undefined && row.reps !== null ? String(row.reps) : '',
+    completed: Boolean(row && row.completed),
+  };
+  if (row && row.isAutoPrefilled === true) {
+    nextRow.isAutoPrefilled = true;
+  }
+  return nextRow;
+}
+
 export function loadRealtimeDraft(): RealtimeDraft | null {
   const maxSets = REALTIME_CONFIG.maxSets;
   const storage = getStorage();
@@ -757,22 +770,17 @@ export function loadRealtimeDraft(): RealtimeDraft | null {
     const raw = storage.getItem(STORAGE_KEYS.realtimeDraft);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     const obj = parsed as Record<string, unknown>;
     if (!Array.isArray(obj.sets)) return null;
+    const rawDate = typeof obj.date === 'string' ? obj.date.trim() : '';
+    const date = isValidLocalDateString(rawDate) ? rawDate : undefined;
     const bodyPart: BodyPartId = isBodyPartId(obj.bodyPart) ? obj.bodyPart : 'chest';
     const exerciseName = typeof obj.exerciseName === 'string' ? obj.exerciseName : '';
     const memo = typeof obj.memo === 'string' ? obj.memo : '';
-    const sets: RealtimeSetRow[] = obj.sets.slice(0, maxSets).map((rawRow) => {
-      const row = rawRow && typeof rawRow === 'object' ? (rawRow as Record<string, unknown>) : null;
-      return {
-        weight: row && row.weight !== undefined && row.weight !== null ? String(row.weight) : '',
-        reps: row && row.reps !== undefined && row.reps !== null ? String(row.reps) : '',
-        completed: Boolean(row && row.completed),
-      };
-    });
+    const sets: RealtimeSetRow[] = obj.sets.slice(0, maxSets).map(sanitizeRealtimeDraftRow);
     if (sets.length === 0) return null;
-    return { bodyPart, exerciseName, memo, sets };
+    return date ? { date, bodyPart, exerciseName, memo, sets } : { bodyPart, exerciseName, memo, sets };
   } catch {
     return null;
   }
@@ -784,16 +792,15 @@ export function saveRealtimeDraft(draft: Partial<RealtimeDraft>): void {
   if (!storage || !draft || typeof draft !== 'object') return;
   clearLastStorageError();
   try {
+    const rawDate = typeof draft.date === 'string' ? draft.date.trim() : '';
+    const date = isValidLocalDateString(rawDate) ? rawDate : undefined;
     const payload: RealtimeDraft = {
+      ...(date ? { date } : {}),
       bodyPart: isBodyPartId(draft.bodyPart) ? draft.bodyPart : 'chest',
       exerciseName: typeof draft.exerciseName === 'string' ? draft.exerciseName : '',
       memo: typeof draft.memo === 'string' ? draft.memo : '',
       sets: Array.isArray(draft.sets)
-        ? draft.sets.slice(0, maxSets).map((row) => ({
-            weight: row && row.weight !== undefined && row.weight !== null ? String(row.weight) : '',
-            reps: row && row.reps !== undefined && row.reps !== null ? String(row.reps) : '',
-            completed: Boolean(row && row.completed),
-          }))
+        ? draft.sets.slice(0, maxSets).map(sanitizeRealtimeDraftRow)
         : [],
     };
     storage.setItem(STORAGE_KEYS.realtimeDraft, JSON.stringify(payload));

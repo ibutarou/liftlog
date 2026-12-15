@@ -224,7 +224,7 @@ export function MachoMemoApp() {
       if (!ok) return;
       if (!removeWorkout(id)) return;
       if (recordCtrl.editingId === id) {
-        recordCtrl.resetFormToCreateMode();
+        recordCtrl.exitEditMode();
       }
       showToast('記録を削除しました', false);
     },
@@ -247,7 +247,8 @@ export function MachoMemoApp() {
     setHistorySelectedDate(null);
     setHistoryCalendarYear(today.getFullYear());
     setHistoryCalendarMonth(today.getMonth());
-    recordCtrl.resetFormToCreateMode();
+    clearRealtimeDraft();
+    recordCtrl.resetFormToCreateMode(formatLocalDate(today));
     setImportStatusBanner(null);
     setSettingsModalOpen(false);
     showToast('全データを削除しました', false);
@@ -356,7 +357,8 @@ export function MachoMemoApp() {
       setPendingImport(null);
       setSelectedExercise('');
       setHistorySelectedDate(null);
-      recordCtrl.resetFormToCreateMode();
+      if (mode === 'replace') clearRealtimeDraft();
+      recordCtrl.resetFormToCreateMode(formatLocalDate(new Date()));
       if (importResult.workouts.length > 0) {
         const latest = [...importResult.workouts].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
         if (latest?.date) {
@@ -533,7 +535,7 @@ export function MachoMemoApp() {
     clearRealtimeDraft();
     setSelectedExercise('');
     setHistorySelectedDate(null);
-    recordCtrl.resetFormToCreateMode();
+    recordCtrl.resetFormToCreateMode(formatLocalDate(new Date()));
     handleSelectTab('record', { skipAnimation: true });
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -647,7 +649,7 @@ export function MachoMemoApp() {
             onToggleCompleted={recordCtrl.toggleSetCompleted}
             onRemoveSet={recordCtrl.removeSetRow}
             onAddSet={recordCtrl.addSetRow}
-            onCancelEdit={recordCtrl.resetFormToCreateMode}
+            onCancelEdit={recordCtrl.exitEditMode}
             onStartEditWorkout={recordCtrl.startEditWorkout}
           />
 
@@ -692,8 +694,7 @@ export function MachoMemoApp() {
             onSelectCalendarDate={handleSelectCalendarDate}
             onClearSelectedDate={() => setHistorySelectedDate(null)}
             onAddForDate={(targetDate) => {
-              recordCtrl.setSelectedDate(targetDate);
-              recordCtrl.resetFormToCreateMode();
+              recordCtrl.resetFormToCreateMode(targetDate);
               handleSelectTab('record');
               requestAnimationFrame(() => {
                 recordCtrl.inputExerciseRef.current?.focus();
