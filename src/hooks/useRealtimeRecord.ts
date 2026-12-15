@@ -19,7 +19,7 @@ import {
 } from '@/lib/calculations';
 import { formatNumber } from '@/lib/chartHelpers';
 import { BODY_PART_MAP, REALTIME_CONFIG } from '@/lib/constants';
-import { clearRealtimeDraft, getLastStorageError, loadRealtimeDraft, saveRealtimeDraft } from '@/lib/storage';
+import { clearRealtimeDraft, loadRealtimeDraft, saveRealtimeDraft } from '@/lib/storage';
 import type {
   BodyPartId,
   ConfirmModalOptions,
@@ -28,6 +28,7 @@ import type {
   ToastVariant,
   Workout,
   WorkoutInput,
+  WorkoutSaveResult,
 } from '@/types/workout';
 
 function createDefaultRealtimeSets(): RealtimeSetRow[] {
@@ -57,8 +58,8 @@ export interface UseRealtimeRecordParams {
   confirmAction: (options: ConfirmModalOptions) => Promise<boolean>;
   onTimerAutoStart: () => void;
   onWorkoutCompleted: () => void;
-  onAddBatch: (inputs: ReadonlyArray<WorkoutInput>) => { workouts: Workout[]; added: Workout[] };
-  onUpdateWorkout: (id: string, input: Partial<WorkoutInput>) => { workouts: Workout[]; updated: Workout | null };
+  onAddBatch: (inputs: ReadonlyArray<WorkoutInput>) => WorkoutSaveResult;
+  onUpdateWorkout: (id: string, inputs: ReadonlyArray<WorkoutInput>) => WorkoutSaveResult;
   onEditStarted: () => void;
   onExerciseSaved: (exerciseName: string) => void;
 }
@@ -224,7 +225,7 @@ export function useRealtimeRecord({
   const copyAllPreviousField = useCallback(
     (field: 'weight' | 'reps') => {
       const prevSession = getPreviousSessionSets(workouts, exerciseName.trim());
-      if (!prevSession) return;
+      if (!prevSession || prevSession.sets.every((_, idx) => sets[idx]?.completed)) return;
       const nextSets = applyPreviousSessionField(sets, prevSession, field);
       setSets(nextSets);
       setPrefilledForExercise('');
@@ -236,6 +237,7 @@ export function useRealtimeRecord({
 
   const copySinglePreviousField = useCallback(
     (idx: number, field: 'weight' | 'reps') => {
+      if (sets[idx]?.completed) return;
       const prevSession = getPreviousSessionSets(workouts, exerciseName.trim());
       if (!prevSession || !prevSession.sets[idx]) return;
       const nextSets = sets.map((row, rowIdx) => {
@@ -256,6 +258,7 @@ export function useRealtimeRecord({
 
   const inheritPrevRow = useCallback(
     (idx: number) => {
+      if (sets[idx]?.completed) return;
       const nextSets = inheritFromPreviousSet(sets, idx, { onlyIfEmpty: false }).map((row, rowIdx) =>
         rowIdx === idx ? { ...row, isAutoPrefilled: false } : row
       );
@@ -496,65 +499,56 @@ export function useRealtimeRecord({
 
     const firstRec = result.records[0];
 
+    const save = editingId ? onUpdateWorkout(editingId, result.records) : onAddBatch(result.records);
+    if (save.status === 'failed') {
+      setRealtimeError(`${save.message} 入力内容はこの画面に残っています。`);
+      return;
+    }
+
+    onExerciseSaved(firstRec.exerciseName);
     if (editingId) {
-      let currentWorkouts = onUpdateWorkout(editingId, firstRec).workouts;
-      if (result.records.length > 1) {
-        currentWorkouts = onAddBatch(result.records.slice(1)).workouts;
-      }
-      onExerciseSaved(firstRec.exerciseName);
-      const saveError = getLastStorageError();
-      if (!saveError) {
-        setEditingId(null);
-        setActiveWeightIdx(null);
-        setRealtimeError('');
-        setMemo('');
-        setSelectedBodyPart('chest');
-        const nextSets = createDefaultRealtimeSets();
-        setSets(nextSets);
-        setPrefilledForExercise('');
-        onWorkoutCompleted();
-        showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
-      }
-      void currentWorkouts;
+      setEditingId(null);
+      setActiveWeightIdx(null);
+      setMemo('');
+      setSelectedBodyPart('chest');
+      setSets(createDefaultRealtimeSets());
+      setPrefilledForExercise('');
+      onWorkoutCompleted();
+      if (save.status === 'saved') showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
       return;
     }
 
     const prCheck = evaluateSessionPR(workouts, result.records);
-    onAddBatch(result.records);
-    onExerciseSaved(firstRec.exerciseName);
+    clearRealtimeDraft();
+    setMemo('');
+    setActiveWeightIdx(null);
+    const freshSets = createDefaultRealtimeSets();
+    const prevSession = getPreviousSessionSets([...workouts], exerciseName.trim());
+    if (prevSession) {
+      setSets(
+        buildInitialRealtimeSets(prevSession, REALTIME_CONFIG.defaultSetCount).map((row) => ({
+          ...row,
+          isAutoPrefilled: true,
+        }))
+      );
+      setPrefilledForExercise(normalizeExerciseName(exerciseName));
+    } else {
+      setSets(freshSets);
+      setPrefilledForExercise('');
+    }
+    onWorkoutCompleted();
 
-    const saveError = getLastStorageError();
-    if (!saveError) {
-      clearRealtimeDraft();
-      setMemo('');
-      setActiveWeightIdx(null);
-      const freshSets = createDefaultRealtimeSets();
-      const prevSession = getPreviousSessionSets([...workouts], exerciseName.trim());
-      if (prevSession) {
-        setSets(
-          buildInitialRealtimeSets(prevSession, REALTIME_CONFIG.defaultSetCount).map((row) => ({
-            ...row,
-            isAutoPrefilled: true,
-          }))
-        );
-        setPrefilledForExercise(normalizeExerciseName(exerciseName));
-      } else {
-        setSets(freshSets);
-        setPrefilledForExercise('');
-      }
-      onWorkoutCompleted();
-
-      if (prCheck.isOneRMPR || prCheck.isVolumePR) {
-        const msg = prCheck.isOneRMPR
-          ? `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 推定1RM ${formatNumber(prCheck.oneRM)}kg +${formatNumber(prCheck.oneRMDelta)}kg)`
-          : `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 総ボリューム ${formatNumber(prCheck.volume)}kg +${formatNumber(prCheck.volumeDelta)}kg)`;
-        showToast(msg, true);
-      } else {
-        showToast(
-          `完了・保存しました：${firstRec.exerciseName} (${result.totalSets}セット · 合計${formatNumber(result.totalVolume)}kg)`,
-          false
-        );
-      }
+    if (save.status === 'partial') return;
+    if (prCheck.isOneRMPR || prCheck.isVolumePR) {
+      const msg = prCheck.isOneRMPR
+        ? `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 推定1RM ${formatNumber(prCheck.oneRM)}kg +${formatNumber(prCheck.oneRMDelta)}kg)`
+        : `自己ベスト更新！ ${firstRec.exerciseName} (${result.totalSets}セット · 総ボリューム ${formatNumber(prCheck.volume)}kg +${formatNumber(prCheck.volumeDelta)}kg)`;
+      showToast(msg, true);
+    } else {
+      showToast(
+        `完了・保存しました：${firstRec.exerciseName} (${result.totalSets}セット · 合計${formatNumber(result.totalVolume)}kg)`,
+        false
+      );
     }
   }, [
     editingId,

@@ -68,6 +68,7 @@ export function RealtimeSetRow({
               type="button"
               className="rt-prev-pill"
               data-copy-prev-weight={idx}
+              disabled={row.completed}
               title="前回の重量のみコピー"
               onClick={() => onCopyPrevSingleField(idx, 'weight')}
             >
@@ -77,6 +78,7 @@ export function RealtimeSetRow({
               type="button"
               className="rt-prev-pill"
               data-copy-prev-reps={idx}
+              disabled={row.completed}
               title="前回の回数のみコピー"
               onClick={() => onCopyPrevSingleField(idx, 'reps')}
             >
@@ -91,7 +93,7 @@ export function RealtimeSetRow({
             type="button"
             className="rt-inherit-prev-btn"
             data-copy-prev-row={idx}
-            disabled={!hasPrevRowValues}
+            disabled={row.completed || !hasPrevRowValues}
             title="1つ前のセットから重量と回数を引き継ぐ"
             onClick={() => onInheritPrevRow(idx)}
           >

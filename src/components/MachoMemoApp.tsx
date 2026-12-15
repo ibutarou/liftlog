@@ -95,6 +95,7 @@ export function MachoMemoApp() {
   const { isOpen: confirmOpen, confirmState, openConfirm, acceptConfirm, cancelConfirm } = useConfirmModal();
   const {
     hydrated,
+    historyError,
     workouts,
     exercisePresets,
     usingSampleData,
@@ -185,7 +186,7 @@ export function MachoMemoApp() {
         isDanger: true,
       });
       if (!ok) return;
-      removeWorkout(id);
+      if (!removeWorkout(id)) return;
       if (recordCtrl.editingId === id) {
         recordCtrl.resetFormToCreateMode(false);
       }
@@ -205,7 +206,7 @@ export function MachoMemoApp() {
     });
     if (!ok) return;
     const today = new Date();
-    clearAll();
+    if (!clearAll()) return;
     setSelectedExercise('');
     setHistorySelectedDate(null);
     setHistoryCalendarYear(today.getFullYear());
@@ -274,7 +275,9 @@ export function MachoMemoApp() {
     (mode: ImportMode, includeSettings: boolean) => {
       if (!pendingImport) return;
       const { parsed } = pendingImport;
-      const { importResult, appliedSettings, saveError } = runImport(parsed, mode, includeSettings);
+      const result = runImport(parsed, mode, includeSettings);
+      if (!result) return;
+      const { importResult, appliedSettings } = result;
 
       const appliedSettingsLabels: string[] = [];
       if (appliedSettings?.presets) {
@@ -304,8 +307,15 @@ export function MachoMemoApp() {
       if (parsed.skippedCount > 0) {
         detailParts.push(`形式・項目不正 ${parsed.skippedCount}件をスキップ`);
       }
+      const settingsFailed = appliedSettings && (
+        (parsed.importedPresets && !appliedSettings.presets) ||
+        (parsed.importedTimerPrefs && !appliedSettings.timerPrefs)
+      );
+      if (settingsFailed) detailParts.push('一部の設定を保存できませんでした');
+      if (importResult.save.status === 'partial') detailParts.push(importResult.save.message);
       const details = detailParts.join(' ／ ');
-      const level = parsed.skippedCount > 0 ? 'warning' : 'success';
+      const level = parsed.skippedCount > 0 || settingsFailed || importResult.save.status === 'partial'
+        ? 'warning' : 'success';
 
       setPendingImport(null);
       setSelectedExercise('');
@@ -324,10 +334,8 @@ export function MachoMemoApp() {
         }
       }
 
-      if (!saveError) {
-        setImportStatusBanner({ level, title, details });
-        showToast(details ? `${title}（${details}）` : title, false);
-      }
+      setImportStatusBanner({ level, title, details });
+      showToast(details ? `${title}（${details}）` : title, false);
       setSettingsModalOpen(false);
       requestAnimationFrame(() => {
         settingsBtnRef.current?.focus({ preventScroll: true });
@@ -484,6 +492,7 @@ export function MachoMemoApp() {
     }
 
     const result = completeTutorial();
+    if (result.error) return;
     clearRealtimeDraft();
     setSelectedExercise('');
     setHistorySelectedDate(null);
@@ -661,7 +670,7 @@ export function MachoMemoApp() {
           totalCount={recordCtrl.progressStats.totalCount}
           completedVolume={recordCtrl.progressStats.completedVolume}
           editingId={recordCtrl.editingId}
-          realtimeError={recordCtrl.realtimeError}
+          realtimeError={recordCtrl.realtimeError || historyError}
           onFinish={recordCtrl.handleFinishWorkout}
           inert={isAnyModalOpen}
         />

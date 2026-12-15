@@ -2770,6 +2770,18 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   bottom: 94px;
 }
 
+/* Keep the import retry controls clear, including when the timer is docked. */
+#importJsonModal:not([hidden]) ~ .toast-container {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+  width: min(420px, calc(100vw - 24px));
+  max-height: 35dvh;
+  overflow-y: auto;
+}
+
 .toast {
   display: flex;
   align-items: center;
@@ -3366,7 +3378,13 @@ body.is-record-tab.has-timer-dock.has-timer-compact .toast-container {
   transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 
-.rt-prev-pill:hover {
+.rt-prev-pill:disabled {
+  border-color: transparent;
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.rt-prev-pill:hover:not(:disabled) {
   border-color: var(--cyan);
   background: var(--cyan-soft);
   color: var(--text);

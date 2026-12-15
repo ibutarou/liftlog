@@ -650,15 +650,40 @@ describe('calculations and chart helpers', () => {
     ]);
 
     const withCustomWeights = [
-      { weight: '62.5', reps: '', completed: true },
+      { weight: '62.5', reps: '9', completed: true },
       { weight: '67.5', reps: '', completed: false },
     ];
     const repsCopied = applyPreviousSessionField(withCustomWeights, prevSession, 'reps');
     expect(repsCopied).toEqual([
-      { weight: '62.5', reps: '10', completed: true },
+      { weight: '62.5', reps: '9', completed: true },
       { weight: '67.5', reps: '8', completed: false },
       { weight: '', reps: '6', completed: false },
     ]);
+  });
+
+  it('keeps completed sets intact and copies 0kg into the matching unfinished row', () => {
+    const rows = [
+      { weight: '65', reps: '8', completed: true },
+      { weight: '5', reps: '6', completed: false },
+    ];
+    const previous = {
+      date: '2026-11-29', bodyPart: 'chest' as const,
+      sets: [{ weight: 60, reps: 10 }, { weight: 0, reps: 12 }],
+    };
+    const weights = applyPreviousSessionField(rows, previous, 'weight');
+    expect(applyPreviousSessionField(weights, previous, 'reps')).toEqual([
+      { weight: '65', reps: '8', completed: true },
+      { weight: '0', reps: '12', completed: false },
+    ]);
+  });
+
+  it('allows copying from the preceding set only after undoing completion', () => {
+    const first = { weight: '60', reps: '10', completed: true };
+    const second = { weight: '0', reps: '8', completed: true };
+    const result = inheritFromPreviousSet([first, second], 1);
+    expect(result[1]).toEqual({ weight: '0', reps: '8', completed: true });
+    expect(inheritFromPreviousSet([first, { ...second, completed: false }], 1)[1])
+      .toEqual({ weight: '60', reps: '10', completed: false });
   });
 
   it('inheritFromPreviousSet carries over weight & reps into Set 2+ safely', () => {

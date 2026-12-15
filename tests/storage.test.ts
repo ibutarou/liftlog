@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildWorkoutsFromRealtimeSets } from '@/lib/calculations';
 import { CURRENT_SCHEMA_VERSION, STORAGE_KEYS } from '@/lib/constants';
 import {
   addPresetExercise,
@@ -7,6 +8,8 @@ import {
   applyImportedSettings,
   applyImportedWorkouts,
   clearRealtimeDraft,
+  clearWorkouts,
+  deleteWorkout,
   exportWorkoutsJson,
   finishTutorialAndClearSample,
   getLastStorageError,
@@ -22,6 +25,7 @@ import {
   migrateStorageIfNeeded,
   onStorageError,
   parseWorkoutsJson,
+  readWorkoutHistory,
   removePresetExercise,
   resetBodyPartPresets,
   sanitizeWorkout,
@@ -31,6 +35,7 @@ import {
   saveTimerPrefs,
   saveWorkouts,
   shouldShowTutorial,
+  updateWorkout,
 } from '@/lib/storage';
 import type { StorageErrorInfo } from '@/types/workout';
 
@@ -152,6 +157,53 @@ describe('storage and JSON import/export', () => {
     expect(resetPresets.chest.includes('ベンチプレス')).toBe(true);
     expect(resetPresets.chest.includes('ペックフライ')).toBe(false);
     expect(resetPresets.back.includes('ワンハンドロウ')).toBe(true);
+  });
+
+  describe('editing a workout that splits into multiple records', () => {
+    const original = {
+      id: 'original', createdAt: 100, date: '2026-11-30', bodyPart: 'chest',
+      exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3, memo: 'メモ',
+    } as const;
+    const other = { ...original, id: 'other', createdAt: 101, weight: 50 };
+
+    it.each([
+      { rows: [[60, 10], [60, 10], [65, 8]], volume: 1720, records: 2 },
+      { rows: [[60, 10], [60, 8], [60, 10]], volume: 1680, records: 3 },
+      { rows: [[65, 8], [65, 8], [65, 8]], volume: 1560, records: 1 },
+      { rows: [[60, 10], [60, 10], [60, 10], [65, 8]], volume: 2320, records: 2 },
+    ])('persists $volume kg in $records record(s) with a single history write', ({ rows, volume, records }) => {
+      const built = buildWorkoutsFromRealtimeSets({
+        ...original,
+        sets: rows.map(([weight, reps]) => ({ weight: String(weight), reps: String(reps), completed: true })),
+      });
+      if (!built.valid) throw new Error(built.error);
+      const [first, ...remaining] = built.records;
+      const writes = vi.spyOn(localStorage, 'setItem');
+      const result = updateWorkout([original, other], original.id, first, remaining);
+      expect(writes.mock.calls.filter(([key]) => key === STORAGE_KEYS.workouts)).toHaveLength(1);
+
+      const saved = loadWorkouts();
+      expect(saved).toEqual(result.workouts);
+      expect(saved).toContainEqual(other);
+      expect(new Set(saved.map((w) => w.id)).size).toBe(saved.length);
+      const edited = saved.filter((w) => w.id !== other.id);
+      expect(edited).toHaveLength(records);
+      expect(edited[0]).toEqual({ ...original, ...first });
+      expect(edited).toMatchObject(built.records);
+      expect(edited.reduce((sum, w) => sum + w.sets, 0)).toBe(rows.length);
+      expect(edited.reduce((sum, w) => sum + w.weight * w.reps * w.sets, 0)).toBe(volume);
+    });
+
+    it('leaves history untouched when the target is missing or a split record is invalid', () => {
+      const history = [original, other];
+      saveWorkouts(history);
+      const writes = vi.spyOn(localStorage, 'setItem');
+      const first = { ...original, sets: 2 };
+      expect(updateWorkout(history, 'missing', first, [original]).updated).toBeNull();
+      expect(updateWorkout(history, original.id, first, [{ ...original, reps: 0 }]).updated).toBeNull();
+      expect(writes).not.toHaveBeenCalled();
+      expect(loadWorkouts()).toEqual(history);
+    });
   });
 
   it('addWorkoutsBatch, timerPrefs, and realtimeDraft persist cleanly in localStorage', () => {
@@ -400,6 +452,106 @@ describe('storage and JSON import/export', () => {
     const secondRun = migrateStorageIfNeeded();
     expect(secondRun.migrated).toBe(false);
     expect(secondRun.toVersion).toBe(CURRENT_SCHEMA_VERSION);
+  });
+
+  describe('workout persistence failures', () => {
+    const original = {
+      id: 'first', date: '2026-11-30', bodyPart: 'chest', exerciseName: 'ベンチプレス',
+      weight: 60, reps: 10, sets: 1, memo: '', createdAt: 100,
+    } as const;
+    const history = [original];
+    const incoming = { ...original, id: 'next', weight: 65 };
+
+    function blockWrites(key: string) {
+      const write = localStorage.setItem.bind(localStorage);
+      return vi.spyOn(localStorage, 'setItem').mockImplementation((target, value) => {
+        if (target === key) throw new DOMException('full', 'QuotaExceededError');
+        write(target, value);
+      });
+    }
+
+    it('reports denied storage access and recovers the original history before appending', () => {
+      saveWorkouts(history);
+      const backing = localStorage;
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        get() { throw new DOMException('blocked', 'SecurityError'); },
+      });
+      expect(readWorkoutHistory()).toMatchObject({ workouts: [], isSample: false, error: expect.any(String) });
+      expect(addWorkoutsBatch(history, [incoming]).save.status).toBe('failed');
+      expect(updateWorkout(history, original.id, incoming).save.status).toBe('failed');
+      setGlobalLocalStorage(backing);
+      const recovered = readWorkoutHistory(false);
+      expect(recovered.workouts).toEqual(history);
+      expect(addWorkoutsBatch(recovered.workouts, [incoming]).save.status).toBe('saved');
+      expect(loadWorkouts().map((item) => item.weight)).toEqual([60, 65]);
+    });
+
+    it('does not seed or overwrite history when reads fail or the history is invalid', () => {
+      const write = vi.spyOn(localStorage, 'setItem');
+      const read = vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+      expect(readWorkoutHistory().error).toBeTruthy();
+      expect(write).not.toHaveBeenCalled();
+      read.mockRestore();
+      localStorage.setItem(STORAGE_KEYS.workouts, '{');
+      expect(readWorkoutHistory().error).toBeTruthy();
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBe('{');
+    });
+
+    it('keeps saved data on quota errors for add, edit, delete, clear and both import modes', () => {
+      saveWorkouts(history);
+      const blocked = blockWrites(STORAGE_KEYS.workouts);
+      const unchanged = { save: { status: 'failed', message: expect.stringContaining('保存容量') }, workouts: history };
+      expect(addWorkoutsBatch(history, [incoming])).toMatchObject({ ...unchanged, added: [] });
+      expect(updateWorkout(history, original.id, incoming, [incoming])).toMatchObject({ ...unchanged, updated: null });
+      expect(deleteWorkout(history, original.id)).toMatchObject(unchanged);
+      expect(clearWorkouts().status).toBe('failed');
+      for (const mode of ['merge', 'replace'] as const) {
+        expect(applyImportedWorkouts(history, [incoming], mode)).toMatchObject({ ...unchanged, addedCount: 0 });
+      }
+      expect(loadWorkouts()).toEqual(history);
+      blocked.mockRestore();
+      expect(addWorkoutsBatch(history, [incoming]).save.status).toBe('saved');
+      expect(loadWorkouts()).toHaveLength(2);
+      expect(deleteWorkout(loadWorkouts(), original.id).save.status).toBe('saved');
+      expect(loadWorkouts()).toHaveLength(1);
+      expect(clearWorkouts().status).toBe('saved');
+      expect(loadWorkouts()).toEqual([]);
+    });
+
+    it('returns committed history with a warning when only metadata fails', () => {
+      saveWorkouts(history);
+      blockWrites(STORAGE_KEYS.meta);
+      const result = addWorkoutsBatch(history, [incoming]);
+      expect(result.save).toMatchObject({ status: 'partial', message: expect.stringContaining('履歴は保存') });
+      expect(result.added).toHaveLength(1);
+      expect(loadWorkouts()).toEqual(result.workouts);
+      expect(loadWorkouts()).toHaveLength(2);
+    });
+
+    it('never stores unmarked samples or clears real records under stale sample metadata', () => {
+      const blocked = blockWrites(STORAGE_KEYS.meta);
+      expect(readWorkoutHistory().error).toBeTruthy();
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBeNull();
+      blocked.mockRestore();
+      expect(readWorkoutHistory().isSample).toBe(true);
+      blockWrites(STORAGE_KEYS.meta);
+      expect(applyImportedWorkouts([], history, 'replace').save.status).toBe('partial');
+      expect(readWorkoutHistory().isSample).toBe(false);
+      expect(finishTutorialAndClearSample().clearedSample).toBe(false);
+      expect(loadWorkouts()).toEqual(history);
+    });
+
+    it('only reports the imported settings that were persisted', () => {
+      saveWorkouts(history);
+      blockWrites(STORAGE_KEYS.presets);
+      const timerPrefs = { durationSec: 120, muted: true, autoStart: false };
+      const applied = applyImportedSettings({ presets: { chest: ['テスト'] }, timerPrefs });
+      expect(applied).toEqual({ presets: null, timerPrefs });
+      expect(loadTimerPrefs()).toEqual(timerPrefs);
+      expect(localStorage.getItem(STORAGE_KEYS.presets)).toBeNull();
+      expect(loadWorkouts()).toEqual(history);
+    });
   });
 
   it('onStorageError notifies listeners on QuotaExceededError and exposes getLastStorageError', () => {

@@ -1212,7 +1212,7 @@ export function buildWorkoutsFromRealtimeSets({
 }
 
 /**
- * Copies only weight or reps from a previous session into realtime set rows without touching the other field.
+ * Copies only weight or reps into unfinished rows at matching set indices.
  */
 export function applyPreviousSessionField(
   sets: ReadonlyArray<RealtimeSetRow>,
@@ -1231,6 +1231,7 @@ export function applyPreviousSessionField(
   );
 
   for (let i = 0; i < prevSession.sets.length; i += 1) {
+    if (next[i].completed) continue;
     const val = prevSession.sets[i][field];
     if (val !== undefined && val !== null && String(val).trim() !== '') {
       next[i][field] = String(val);
@@ -1328,7 +1329,7 @@ export function inheritFromPreviousSet(
 ): RealtimeSetRow[] {
   if (!Array.isArray(sets)) return [];
   const next = sets.map((s) => ({ ...s }));
-  if (targetIdx < 1 || targetIdx >= next.length) return next;
+  if (targetIdx < 1 || targetIdx >= next.length || next[targetIdx].completed) return next;
 
   const prev = next[targetIdx - 1];
   const curr = next[targetIdx];

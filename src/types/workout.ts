@@ -86,6 +86,11 @@ export interface StorageErrorInfo {
   timestamp: number;
 }
 
+export type WorkoutSaveResult =
+  | { status: 'saved' }
+  | { status: 'partial'; message: string }
+  | { status: 'failed'; message: string };
+
 export interface MigrationResult {
   migrated: boolean;
   fromVersion: number;
@@ -349,6 +354,7 @@ export type ParseWorkoutsResult =
     };
 
 export interface ApplyImportedWorkoutsResult {
+  save: WorkoutSaveResult;
   workouts: Workout[];
   mode: ImportMode;
   addedCount: number;

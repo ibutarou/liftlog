@@ -26,6 +26,7 @@ import type {
   TimerPrefs,
   Workout,
   WorkoutInput,
+  WorkoutSaveResult,
 } from '@/types/workout';
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -48,17 +49,17 @@ function formatStorageErrorMessage(err: unknown): string {
         errObj.code === 1014)
   );
   if (isQuota) {
-    return 'ブラウザの保存容量が上限に達したため保存できませんでした。履歴タブの「JSON出力」でバックアップを作成してください。';
+    return '保存容量が不足しています。空き容量を確保してから再度保存してください。';
   }
   return 'ブラウザの制限によりデータを保存できませんでした（プライベートブラウズ設定等を確認してください）。';
 }
 
-function reportStorageError(context: string, err: unknown): void {
+function reportStorageError(context: string, err: unknown, message = formatStorageErrorMessage(err)): void {
   const errObj = err && typeof err === 'object' ? (err as { name?: unknown }) : null;
   lastStorageError = {
     context,
     name: errObj && errObj.name ? String(errObj.name) : 'StorageError',
-    message: formatStorageErrorMessage(err),
+    message,
     timestamp: Date.now(),
   };
   storageErrorListeners.forEach((listener) => {
@@ -147,9 +148,10 @@ export function sanitizeWorkout(item: unknown, fallbackIndex?: number): Workout 
   };
 }
 
-function readMeta(): StorageMeta {
+function readMeta(strict = false): StorageMeta {
   const storage = getStorage();
   if (!storage) {
+    if (strict) throw new Error('Storage unavailable');
     return {
       initialized: false,
       isSample: false,
@@ -187,7 +189,8 @@ function readMeta(): StorageMeta {
       tutorialCompleted,
       schemaVersion,
     };
-  } catch {
+  } catch (err) {
+    if (strict) throw err;
     return {
       initialized: false,
       isSample: false,
@@ -197,10 +200,10 @@ function readMeta(): StorageMeta {
   }
 }
 
-function writeMeta(meta: Partial<StorageMeta>): boolean {
+function writeMeta(meta: Partial<StorageMeta>, warning?: string): boolean {
   const storage = getStorage();
-  if (!storage) return false;
   try {
+    if (!storage) throw new Error('Storage unavailable');
     const payload: StorageMeta = {
       initialized: Boolean(meta.initialized),
       isSample: Boolean(meta.isSample),
@@ -213,7 +216,7 @@ function writeMeta(meta: Partial<StorageMeta>): boolean {
     storage.setItem(STORAGE_KEYS.meta, JSON.stringify(payload));
     return true;
   } catch (err) {
-    reportStorageError('meta', err);
+    reportStorageError('meta', err, warning);
     return false;
   }
 }
@@ -326,67 +329,82 @@ export function migrateStorageIfNeeded(): MigrationResult {
   };
 }
 
+const META_WARNING = '履歴は保存されましたが、管理情報を更新できませんでした。';
+const LOAD_ERROR = '履歴を読み込めません。ブラウザの保存設定を確認してください。';
+const INVALID_HISTORY = '履歴の形式を確認できないため、上書きを停止しました。';
+
 export function saveWorkouts(
   workouts: ReadonlyArray<unknown>,
   metaUpdates?: { isSample?: boolean; tutorialCompleted?: boolean }
-): Workout[] {
-  const sanitized = (workouts || [])
-    .map((item, idx) => sanitizeWorkout(item, idx))
-    .filter((w): w is Workout => w !== null);
+): WorkoutSaveResult {
+  clearLastStorageError();
   const storage = getStorage();
-  if (storage) {
-    clearLastStorageError();
-    try {
-      const prevMeta = readMeta();
-      storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
-      writeMeta({
-        initialized: true,
-        isSample:
-          metaUpdates && typeof metaUpdates.isSample === 'boolean' ? metaUpdates.isSample : prevMeta.isSample,
-        tutorialCompleted:
-          metaUpdates && typeof metaUpdates.tutorialCompleted === 'boolean'
-            ? metaUpdates.tutorialCompleted
-            : prevMeta.tutorialCompleted,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-      });
-    } catch (err) {
-      reportStorageError('workouts', err);
+  let prevMeta: StorageMeta;
+  try {
+    if (!storage) throw new Error('Storage unavailable');
+    prevMeta = readMeta(true);
+    const sanitized = workouts.map((item, idx) => sanitizeWorkout(item, idx));
+    if (sanitized.includes(null)) {
+      return { status: 'failed', message: '保存できない記録があります。入力内容を確認してください。' };
     }
+    storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
+  } catch (err) {
+    const message = formatStorageErrorMessage(err);
+    reportStorageError('workouts', err, message);
+    return { status: 'failed', message };
   }
-  return sanitized;
+
+  // The history is already committed. Retrying an append would duplicate sets.
+  const wroteMeta = writeMeta({
+    initialized: true,
+    isSample: metaUpdates?.isSample ?? prevMeta.isSample,
+    tutorialCompleted: metaUpdates?.tutorialCompleted ?? prevMeta.tutorialCompleted,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+  }, META_WARNING);
+  return wroteMeta ? { status: 'saved' } : { status: 'partial', message: META_WARNING };
+}
+
+export function readWorkoutHistory(seedSample = true) {
+  const storage = getStorage();
+  try {
+    if (!storage) throw new Error('Storage unavailable');
+    const meta = readMeta(true);
+    const raw = storage.getItem(STORAGE_KEYS.workouts);
+    if (raw === null && (!meta.initialized || meta.isSample) && seedSample) {
+      // Never persist demo records without a marker identifying them as samples.
+      if (!writeMeta({ initialized: true, isSample: true, tutorialCompleted: false })) {
+        return { workouts: [], error: 'サンプルを保存できません。ブラウザの保存設定や空き容量を確認してください。', isSample: false };
+      }
+      const sample = createSampleWorkouts();
+      try {
+        storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sample));
+      } catch (err) {
+        return { workouts: [], error: formatStorageErrorMessage(err), isSample: false };
+      }
+      return { workouts: sample, error: null, isSample: true };
+    }
+
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { workouts: [], error: INVALID_HISTORY, isSample: false };
+    const workouts: Workout[] = [];
+    for (const [idx, item] of parsed.entries()) {
+      const workout = sanitizeWorkout(item, idx);
+      if (!workout) return { workouts: [], error: INVALID_HISTORY, isSample: false };
+      workouts.push(workout);
+    }
+    if (meta.initialized && meta.schemaVersion < CURRENT_SCHEMA_VERSION) {
+      migrateStorageIfNeeded();
+    }
+    // A failed metadata update can leave the sample flag on real history.
+    const isSample = meta.isSample && workouts.length > 0 && workouts.every((item) => item.id.startsWith('sample_'));
+    return { workouts, error: null, isSample };
+  } catch (err) {
+    return { workouts: [], error: err instanceof SyntaxError ? INVALID_HISTORY : LOAD_ERROR, isSample: false };
+  }
 }
 
 export function loadWorkouts(): Workout[] {
-  const storage = getStorage();
-  if (!storage) {
-    return createSampleWorkouts();
-  }
-
-  const metaBefore = readMeta();
-  if (metaBefore.initialized && metaBefore.schemaVersion < CURRENT_SCHEMA_VERSION) {
-    migrateStorageIfNeeded();
-  }
-
-  const meta = readMeta();
-  const raw = storage.getItem(STORAGE_KEYS.workouts);
-
-  if (raw === null && !meta.initialized) {
-    const sample = createSampleWorkouts();
-    saveWorkouts(sample, { isSample: true, tutorialCompleted: false });
-    return sample;
-  }
-
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((item, idx) => sanitizeWorkout(item, idx)).filter((w): w is Workout => w !== null);
-  } catch {
-    return [];
-  }
+  return readWorkoutHistory().workouts;
 }
 
 export function isUsingSampleData(): boolean {
@@ -411,14 +429,16 @@ export function markTutorialCompleted(): void {
   });
 }
 
-export function finishTutorialAndClearSample(): { workouts: Workout[]; clearedSample: boolean } {
-  const meta = readMeta();
-  if (meta.isSample) {
-    saveWorkouts([], { isSample: false, tutorialCompleted: true });
-    return { workouts: [], clearedSample: true };
+export function finishTutorialAndClearSample() {
+  const history = readWorkoutHistory(false);
+  if (history.error) return { ...history, clearedSample: false };
+  if (history.isSample) {
+    const save = saveWorkouts([], { isSample: false, tutorialCompleted: true });
+    if (save.status === 'failed') return { ...history, error: save.message, clearedSample: false };
+    return { workouts: [], clearedSample: true, error: null };
   }
   markTutorialCompleted();
-  return { workouts: loadWorkouts(), clearedSample: false };
+  return { ...history, clearedSample: false };
 }
 
 export function loadTheme(): ThemeMode {
@@ -481,21 +501,26 @@ export function loadPresets(): ExercisePresetsMap {
   }
 }
 
+function writePreference(key: 'presets' | 'timerPrefs', value: ExercisePresetsMap | TimerPrefs): boolean {
+  const storage = getStorage();
+  if (!storage) return false;
+  clearLastStorageError();
+  try {
+    storage.setItem(STORAGE_KEYS[key], JSON.stringify(value));
+    return true;
+  } catch (err) {
+    reportStorageError(key, err);
+    return false;
+  }
+}
+
 export function savePresets(presetsMap: Partial<ExercisePresetsMap> | null | undefined): ExercisePresetsMap {
   const next = {} as ExercisePresetsMap;
   for (const part of BODY_PARTS) {
     const entry = presetsMap?.[part.id];
     next[part.id] = Array.isArray(entry) ? sanitizePresetList(entry) : [...part.presets];
   }
-  const storage = getStorage();
-  if (storage) {
-    clearLastStorageError();
-    try {
-      storage.setItem(STORAGE_KEYS.presets, JSON.stringify(next));
-    } catch (err) {
-      reportStorageError('presets', err);
-    }
-  }
+  writePreference('presets', next);
   return next;
 }
 
@@ -560,12 +585,9 @@ function generateId(): string {
   return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function addWorkoutsBatch(
-  workouts: ReadonlyArray<Workout>,
-  inputs: ReadonlyArray<WorkoutInput>
-): { workouts: Workout[]; added: Workout[] } {
+function createWorkoutCandidates(inputs: ReadonlyArray<WorkoutInput>): Workout[] {
   const baseTime = Date.now();
-  const candidates = (inputs || [])
+  return (inputs || [])
     .map((input, idx) =>
       sanitizeWorkout(
         {
@@ -577,14 +599,21 @@ export function addWorkoutsBatch(
       )
     )
     .filter((w): w is Workout => w !== null);
+}
 
-  if (candidates.length === 0) {
-    return { workouts: [...(workouts || [])], added: [] };
+export function addWorkoutsBatch(
+  workouts: ReadonlyArray<Workout>,
+  inputs: ReadonlyArray<WorkoutInput>
+): { workouts: Workout[]; added: Workout[]; save: WorkoutSaveResult } {
+  const candidates = createWorkoutCandidates(inputs);
+  if (!candidates.length || candidates.length !== inputs.length) {
+    return { workouts: [...workouts], added: [], save: { status: 'failed', message: '入力内容を確認してください。' } };
   }
 
-  const next = [...(workouts || []), ...candidates];
-  saveWorkouts(next, { isSample: false });
-  return { workouts: next, added: candidates };
+  const next = [...workouts, ...candidates];
+  const save = saveWorkouts(next, { isSample: false });
+  if (save.status === 'failed') return { workouts: [...workouts], added: [], save };
+  return { workouts: next, added: candidates, save };
 }
 
 export function loadTimerPrefs(): TimerPrefs {
@@ -623,15 +652,7 @@ export function saveTimerPrefs(prefs: Partial<TimerPrefs>): TimerPrefs {
     muted: Boolean(prefs.muted),
     autoStart: typeof prefs.autoStart === 'boolean' ? prefs.autoStart : true,
   };
-  const storage = getStorage();
-  if (storage) {
-    clearLastStorageError();
-    try {
-      storage.setItem(STORAGE_KEYS.timerPrefs, JSON.stringify(normalized));
-    } catch (err) {
-      reportStorageError('timerPrefs', err);
-    }
-  }
+  writePreference('timerPrefs', normalized);
   return normalized;
 }
 
@@ -794,53 +815,45 @@ export function clearRealtimeDraft(): void {
 export function addWorkout(
   workouts: ReadonlyArray<Workout>,
   input: WorkoutInput
-): { workouts: Workout[]; added: Workout | null } {
-  const candidate = sanitizeWorkout({
-    ...input,
-    id: generateId(),
-    createdAt: Date.now(),
-  });
-  if (!candidate) return { workouts: [...workouts], added: null };
-  const next = [...(workouts || []), candidate];
-  saveWorkouts(next, { isSample: false });
-  return { workouts: next, added: candidate };
+) {
+  const result = addWorkoutsBatch(workouts, [input]);
+  return { ...result, added: result.added[0] ?? null };
 }
 
 export function updateWorkout(
   workouts: ReadonlyArray<Workout>,
   id: string,
-  input: Partial<WorkoutInput>
-): { workouts: Workout[]; updated: Workout | null } {
-  let updatedItem: Workout | null = null;
-  const next = (workouts || []).map((item) => {
-    if (item.id !== id) return item;
-    const sanitized = sanitizeWorkout({
-      ...item,
-      ...input,
-      id: item.id,
-      createdAt: item.createdAt,
-    });
-    if (sanitized) {
-      updatedItem = sanitized;
-      return sanitized;
-    }
-    return item;
-  });
-  if (updatedItem) {
-    saveWorkouts(next, { isSample: false });
+  input: Partial<WorkoutInput>,
+  additionalInputs: ReadonlyArray<WorkoutInput> = []
+): { workouts: Workout[]; updated: Workout | null; save: WorkoutSaveResult } {
+  const invalid: WorkoutSaveResult = { status: 'failed', message: '記録を更新できませんでした。編集対象と入力内容を確認してください。' };
+  const next = [...workouts];
+  const index = next.findIndex((item) => item.id === id);
+  if (index < 0) return { workouts: next, updated: null, save: invalid };
+
+  const original = next[index];
+  const updated = sanitizeWorkout({ ...original, ...input, id, createdAt: original.createdAt });
+  const additional = createWorkoutCandidates(additionalInputs);
+  // An edit must preserve every split record or leave the original intact.
+  if (!updated || additional.length !== additionalInputs.length) {
+    return { workouts: next, updated: null, save: invalid };
   }
-  return { workouts: next, updated: updatedItem };
+
+  next[index] = updated;
+  next.push(...additional);
+  const save = saveWorkouts(next, { isSample: false });
+  if (save.status === 'failed') return { workouts: [...workouts], updated: null, save };
+  return { workouts: next, updated, save };
 }
 
-export function deleteWorkout(workouts: ReadonlyArray<Workout>, id: string): Workout[] {
-  const next = (workouts || []).filter((item) => item.id !== id);
-  saveWorkouts(next, { isSample: false });
-  return next;
+export function deleteWorkout(workouts: ReadonlyArray<Workout>, id: string) {
+  const next = workouts.filter((item) => item.id !== id);
+  const save = saveWorkouts(next, { isSample: false });
+  return { workouts: save.status === 'failed' ? [...workouts] : next, save };
 }
 
-export function clearWorkouts(): Workout[] {
-  saveWorkouts([], { isSample: false });
-  return [];
+export function clearWorkouts(): WorkoutSaveResult {
+  return saveWorkouts([], { isSample: false });
 }
 
 export function seedSampleData(): Workout[] {
@@ -1100,17 +1113,12 @@ export function applyImportedSettings(settings: {
 
   const cleanPresets = sanitizeImportedPresets(settings.presets);
   if (cleanPresets) {
-    const current = loadPresets();
-    savedPresets = savePresets({
-      ...current,
-      ...cleanPresets,
-    });
+    const merged = { ...loadPresets(), ...cleanPresets };
+    if (writePreference('presets', merged)) savedPresets = merged;
   }
 
   const cleanTimer = sanitizeImportedTimerPrefs(settings.timerPrefs);
-  if (cleanTimer) {
-    savedTimerPrefs = saveTimerPrefs(cleanTimer);
-  }
+  if (cleanTimer && writePreference('timerPrefs', cleanTimer)) savedTimerPrefs = cleanTimer;
 
   return {
     presets: savedPresets,
@@ -1133,46 +1141,27 @@ export function applyImportedWorkouts(
 
   let duplicateCount = 0;
 
-  if (resolvedMode === 'replace') {
-    const seenIds = new Set<string>();
-    const deduped: Workout[] = [];
-    for (const item of incomingList) {
-      if (seenIds.has(item.id)) {
-        duplicateCount += 1;
-        continue;
-      }
-      seenIds.add(item.id);
-      deduped.push(item);
-    }
-    const saved = saveWorkouts(deduped, { isSample: false, tutorialCompleted: true });
-    return {
-      workouts: saved,
-      mode: 'replace',
-      addedCount: saved.length,
-      duplicateCount,
-      totalCount: saved.length,
-    };
-  }
-
-  const existingIds = new Set(existingList.map((item) => item.id));
-  const addedItems: Workout[] = [];
+  const next = resolvedMode === 'replace' ? [] : [...existingList];
+  const seenIds = new Set(next.map((item) => item.id));
+  const initialCount = next.length;
   for (const item of incomingList) {
-    if (existingIds.has(item.id)) {
+    if (seenIds.has(item.id)) {
       duplicateCount += 1;
       continue;
     }
-    existingIds.add(item.id);
-    addedItems.push(item);
+    seenIds.add(item.id);
+    next.push(item);
   }
 
-  const next = [...existingList, ...addedItems];
-  const saved = saveWorkouts(next, { isSample: false, tutorialCompleted: true });
+  const save = saveWorkouts(next, { isSample: false, tutorialCompleted: true });
+  const workouts = save.status === 'failed' ? existingList : next;
   return {
-    workouts: saved,
-    mode: 'merge',
-    addedCount: addedItems.length,
+    save,
+    workouts,
+    mode: resolvedMode,
+    addedCount: save.status === 'failed' ? 0 : next.length - initialCount,
     duplicateCount,
-    totalCount: saved.length,
+    totalCount: workouts.length,
   };
 }
 
@@ -1182,5 +1171,6 @@ export function importWorkoutsJson(jsonText: string): Workout[] {
     throw new Error(parsed.error);
   }
   const result = applyImportedWorkouts([], parsed.workouts, 'replace');
+  if (result.save.status === 'failed') throw new Error(result.save.message);
   return result.workouts;
 }
