@@ -16,6 +16,7 @@ interface ExerciseOption {
 }
 
 interface ExerciseComboboxProps {
+  submitLabel?: '開始' | '変更';
   inputRef: React.RefObject<HTMLInputElement | null>;
   value: string;
   selectedBodyPart: BodyPartId;
@@ -26,6 +27,7 @@ interface ExerciseComboboxProps {
 }
 
 export function ExerciseCombobox({
+  submitLabel,
   inputRef,
   value,
   selectedBodyPart,
@@ -145,6 +147,11 @@ export function ExerciseCombobox({
     setHighlightedIndex(-1);
   };
 
+  const submitTypedExercise = () => {
+    const exact = allOptions.find((option) => option.normalized === normalizeExerciseName(value));
+    commitSelection(value.trim(), exact?.bodyPart ?? selectedBodyPart);
+  };
+
   const handleInputKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>) => {
     if (ev.key === 'ArrowDown') {
       ev.preventDefault();
@@ -169,10 +176,14 @@ export function ExerciseCombobox({
         setHighlightedIndex((prev) => (prev <= 0 ? flatVisibleOptions.length - 1 : prev - 1));
       }
     } else if (ev.key === 'Enter') {
-      if (!ev.nativeEvent.isComposing && isOpen && highlightedIndex >= 0 && flatVisibleOptions[highlightedIndex]) {
+      if (ev.nativeEvent.isComposing || ev.keyCode === 229) return;
+      if (isOpen && highlightedIndex >= 0 && flatVisibleOptions[highlightedIndex]) {
         ev.preventDefault();
         const targetOpt = flatVisibleOptions[highlightedIndex];
         commitSelection(targetOpt.name, targetOpt.bodyPart);
+      } else if (submitLabel && value.trim()) {
+        ev.preventDefault();
+        submitTypedExercise();
       }
     } else if (ev.key === 'Escape') {
       if (isOpen) {
@@ -239,6 +250,7 @@ export function ExerciseCombobox({
           aria-activedescendant={activeOptionId}
           placeholder="例：ベンチプレス（入力・候補から選択）"
           autoComplete="off"
+          enterKeyHint={submitLabel ? 'go' : 'done'}
           required
           value={value}
           onFocus={() => {
@@ -276,6 +288,11 @@ export function ExerciseCombobox({
             ×
           </button>
         ) : null}
+        {submitLabel && value.trim() ? (
+          <button type="button" className="btn-primary-sm start-exercise" onClick={submitTypedExercise}>
+            {submitLabel}
+          </button>
+        ) : null}
         <button
           type="button"
           id="exerciseComboboxToggleBtn"
@@ -308,12 +325,16 @@ export function ExerciseCombobox({
               className="exercise-combo-empty-btn"
               onMouseDown={(ev) => ev.preventDefault()}
               onClick={() => {
+                if (submitLabel && value.trim()) {
+                  submitTypedExercise();
+                  return;
+                }
                 setIsOpen(false);
                 inputRef.current?.focus();
               }}
             >
               {value.trim()
-                ? `「${value.trim()}」を新しい種目として入力`
+                ? `「${value.trim()}」を新しい種目として${submitLabel ?? '入力'}`
                 : '候補がありません。そのまま種目名を入力できます'}
             </button>
           ) : (

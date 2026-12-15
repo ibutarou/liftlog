@@ -13,7 +13,7 @@ import {
   getNextSetInitialValues,
   getPreviousSessionSets,
   inheritFromPreviousSet,
-  normalizeExerciseName,
+  hasUnsavedWorkoutInput,
   stepSetFieldValue,
   validateRealtimeSet,
 } from '@/lib/calculations';
@@ -43,11 +43,13 @@ function isSetsUntouched(sets: ReadonlyArray<RealtimeSetRow>): boolean {
   return sets.every((row) => !row.completed && !String(row.weight ?? '').trim() && !String(row.reps ?? '').trim());
 }
 
-function isSetsAutoPrefillReplaceable(
-  sets: ReadonlyArray<RealtimeSetRow>,
-  prefilledForExercise: string
-): boolean {
-  return Boolean(prefilledForExercise) && sets.every((row) => !row.completed && Boolean(row.isAutoPrefilled));
+function initialSetsForExercise(workouts: ReadonlyArray<Workout>, name: string) {
+  const previous = getPreviousSessionSets(workouts, name);
+  if (!previous) return createDefaultRealtimeSets();
+  return buildInitialRealtimeSets(previous, REALTIME_CONFIG.defaultSetCount).map((row) => ({
+    ...row,
+    isAutoPrefilled: true,
+  }));
 }
 
 export interface UseRealtimeRecordParams {
@@ -83,7 +85,10 @@ export function useRealtimeRecord({
   const [memo, setMemo] = useState('');
   const [sets, setSets] = useState<RealtimeSetRow[]>(createDefaultRealtimeSets);
   const [activeWeightIdx, setActiveWeightIdx] = useState<number | null>(null);
-  const [prefilledForExercise, setPrefilledForExercise] = useState('');
+  const [inWorkout, setInWorkout] = useState(false);
+  // Keep the search separate from the active workout until a replacement is selected.
+  const [exerciseChange, setExerciseChange] = useState<{ name: string; bodyPart: BodyPartId } | null>(null);
+  const sessionRef = useRef(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [realtimeError, setRealtimeError] = useState('');
 
@@ -103,21 +108,17 @@ export function useRealtimeRecord({
     setSelectedBodyPart(savedDraft.bodyPart);
     setExerciseName(savedDraft.exerciseName);
     setMemo(savedDraft.memo);
-    const baseSets = savedDraft.sets.length > 0 ? savedDraft.sets : createDefaultRealtimeSets();
-    if (savedDraft.exerciseName.trim() && isSetsUntouched(baseSets)) {
-      const prev = getPreviousSessionSets(workouts, savedDraft.exerciseName.trim());
-      if (prev) {
-        setSets(
-          buildInitialRealtimeSets(prev, REALTIME_CONFIG.defaultSetCount).map((row) => ({
-            ...row,
-            isAutoPrefilled: true,
-          }))
-        );
-        setPrefilledForExercise(normalizeExerciseName(savedDraft.exerciseName));
-        return;
-      }
+    if (savedDraft.exerciseName.trim()) {
+      setInWorkout(true);
+      setSets(
+        isSetsUntouched(savedDraft.sets)
+          ? initialSetsForExercise(workouts, savedDraft.exerciseName)
+          : savedDraft.sets
+      );
+    } else {
+      // Older drafts could contain sets entered before an exercise was named.
+      setSets(savedDraft.sets);
     }
-    setSets(baseSets);
   }, [hydrated, workouts]);
 
   const persistDraftState = useCallback(
@@ -139,80 +140,91 @@ export function useRealtimeRecord({
     [editingId]
   );
 
-  const computeNextSetsForExercise = useCallback(
-    (
-      nextExercise: string,
-      currentSets: ReadonlyArray<RealtimeSetRow>,
-      currentPrefilled: string,
-      currentEditingId: string | null
-    ): { sets: RealtimeSetRow[]; prefilledForExercise: string } => {
-      if (currentEditingId) {
-        return { sets: [...currentSets], prefilledForExercise: currentPrefilled };
-      }
-      const trimmed = nextExercise.trim();
-      if (!trimmed) {
-        if (isSetsAutoPrefillReplaceable(currentSets, currentPrefilled)) {
-          return { sets: createDefaultRealtimeSets(), prefilledForExercise: '' };
-        }
-        return { sets: [...currentSets], prefilledForExercise: currentPrefilled };
-      }
-      if (!isSetsUntouched(currentSets) && !isSetsAutoPrefillReplaceable(currentSets, currentPrefilled)) {
-        return { sets: [...currentSets], prefilledForExercise: currentPrefilled };
-      }
-      const prevSession = getPreviousSessionSets(workouts, trimmed);
-      if (prevSession) {
-        return {
-          sets: buildInitialRealtimeSets(prevSession, REALTIME_CONFIG.defaultSetCount).map((row) => ({
-            ...row,
-            isAutoPrefilled: true,
-          })),
-          prefilledForExercise: normalizeExerciseName(trimmed),
-        };
-      }
-      if (isSetsAutoPrefillReplaceable(currentSets, currentPrefilled)) {
-        return { sets: createDefaultRealtimeSets(), prefilledForExercise: '' };
-      }
-      return { sets: [...currentSets], prefilledForExercise: currentPrefilled };
-    },
-    [workouts]
-  );
+  const beginExerciseChange = useCallback(() => {
+    if (!inWorkout) return;
+    setActiveWeightIdx(null);
+    setExerciseChange({ name: '', bodyPart: selectedBodyPart });
+  }, [inWorkout, selectedBodyPart]);
 
-  const selectBodyPart = useCallback(
-    (partId: BodyPartId) => {
-      setSelectedBodyPart(partId);
-      persistDraftState(partId, exerciseName, memo, sets);
-    },
-    [exerciseName, memo, persistDraftState, sets]
-  );
+  const selectBodyPart = useCallback((partId: BodyPartId) => {
+    if (exerciseChange) {
+      setExerciseChange({ ...exerciseChange, bodyPart: partId });
+      return;
+    }
+    if (!inWorkout) setSelectedBodyPart(partId);
+  }, [exerciseChange, inWorkout]);
 
-  const updateExerciseName = useCallback(
-    (rawName: string) => {
-      setExerciseName(rawName);
-      setRealtimeError('');
-      const nextPrefill = computeNextSetsForExercise(rawName, sets, prefilledForExercise, editingId);
-      setSets(nextPrefill.sets);
-      setPrefilledForExercise(nextPrefill.prefilledForExercise);
-      persistDraftState(selectedBodyPart, rawName, memo, nextPrefill.sets);
-    },
-    [computeNextSetsForExercise, editingId, memo, persistDraftState, prefilledForExercise, selectedBodyPart, sets]
-  );
+  const updateExerciseName = useCallback((rawName: string) => {
+    if (exerciseChange) {
+      setExerciseChange({ ...exerciseChange, name: rawName });
+      return;
+    }
+    if (inWorkout) return;
+    setExerciseName(rawName);
+    setRealtimeError('');
+  }, [exerciseChange, inWorkout]);
 
   const selectPresetExercise = useCallback(
     (name: string, bodyPartOverride?: BodyPartId) => {
-      const nextPart =
-        bodyPartOverride && BODY_PART_MAP[bodyPartOverride] ? bodyPartOverride : selectedBodyPart;
-      if (nextPart !== selectedBodyPart) {
-        setSelectedBodyPart(nextPart);
+      const trimmed = name.trim();
+      if (!trimmed || (inWorkout && !exerciseChange)) return;
+      if (!selectedDate && !editingId) {
+        setRealtimeError('日付を選択してください。');
+        return;
       }
-      setExerciseName(name);
+      const nextPart = bodyPartOverride && BODY_PART_MAP[bodyPartOverride]
+        ? bodyPartOverride
+        : exerciseChange?.bodyPart ?? selectedBodyPart;
+      setSelectedBodyPart(nextPart);
+      setExerciseName(trimmed);
       setRealtimeError('');
-      const nextPrefill = computeNextSetsForExercise(name, sets, prefilledForExercise, editingId);
-      setSets(nextPrefill.sets);
-      setPrefilledForExercise(nextPrefill.prefilledForExercise);
-      persistDraftState(nextPart, name, memo, nextPrefill.sets);
+      if (editingId) return;
+
+      sessionRef.current += 1;
+      if (exerciseChange) {
+        setExerciseChange(null);
+        persistDraftState(nextPart, trimmed, memo, sets);
+        return;
+      }
+      const nextSets = isSetsUntouched(sets) ? initialSetsForExercise(workouts, trimmed) : sets;
+      setSets(nextSets);
+      setInWorkout(true);
+      persistDraftState(nextPart, trimmed, memo, nextSets);
     },
-    [computeNextSetsForExercise, editingId, memo, persistDraftState, prefilledForExercise, selectedBodyPart, sets]
+    [editingId, exerciseChange, inWorkout, memo, persistDraftState, selectedBodyPart, selectedDate, sets, workouts]
   );
+
+  const endWorkout = useCallback(() => {
+    sessionRef.current += 1;
+    clearRealtimeDraft();
+    setInWorkout(false);
+    setExerciseName('');
+    setMemo('');
+    setSets(createDefaultRealtimeSets());
+    setActiveWeightIdx(null);
+    setRealtimeError('');
+    onWorkoutCompleted();
+  }, [onWorkoutCompleted]);
+
+  const leaveWorkout = useCallback(async () => {
+    if (!inWorkout) return;
+    if (exerciseChange) {
+      setExerciseChange(null);
+      return;
+    }
+    if (hasUnsavedWorkoutInput(sets, memo)) {
+      const completed = sets.filter((row) => row.completed).length;
+      const ok = await confirmAction({
+        title: '種目選択に戻りますか？',
+        message: `${exerciseName}（完了 ${completed}セット）の未保存の入力内容を破棄します。`,
+        cancelLabel: 'トレーニングに戻る',
+        confirmLabel: '破棄して戻る',
+        isDanger: true,
+      });
+      if (!ok) return;
+    }
+    endWorkout();
+  }, [confirmAction, endWorkout, exerciseChange, exerciseName, inWorkout, memo, sets]);
 
   const updateMemo = useCallback(
     (nextMemo: string) => {
@@ -228,7 +240,6 @@ export function useRealtimeRecord({
       if (!prevSession || prevSession.sets.every((_, idx) => sets[idx]?.completed)) return;
       const nextSets = applyPreviousSessionField(sets, prevSession, field);
       setSets(nextSets);
-      setPrefilledForExercise('');
       setRealtimeError('');
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
@@ -249,7 +260,6 @@ export function useRealtimeRecord({
         };
       });
       setSets(nextSets);
-      setPrefilledForExercise('');
       setRealtimeError('');
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
@@ -263,7 +273,6 @@ export function useRealtimeRecord({
         rowIdx === idx ? { ...row, isAutoPrefilled: false } : row
       );
       setSets(nextSets);
-      setPrefilledForExercise('');
       setRealtimeError('');
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
@@ -276,7 +285,6 @@ export function useRealtimeRecord({
         rowIdx === idx ? { ...row, [field]: value, isAutoPrefilled: false } : row
       );
       setSets(nextSets);
-      setPrefilledForExercise('');
       setRealtimeError('');
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
     },
@@ -351,7 +359,6 @@ export function useRealtimeRecord({
       }
 
       setSets(nextSets);
-      setPrefilledForExercise('');
       if (activeWeightIdx === idx) {
         setActiveWeightIdx(null);
       }
@@ -382,9 +389,8 @@ export function useRealtimeRecord({
     }
     const prevSession = getPreviousSessionSets(workouts, exerciseName.trim());
     const nextRow = getNextSetInitialValues(sets, prevSession);
-    const nextSets = [...sets, nextRow];
+    const nextSets = [...sets, { ...nextRow, isAutoPrefilled: true }];
     setSets(nextSets);
-    setPrefilledForExercise('');
     persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
   }, [exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast, workouts]);
 
@@ -402,10 +408,11 @@ export function useRealtimeRecord({
         if (!ok) return;
       }
 
+      // An undo toast can outlive the exercise it belongs to.
+      const session = sessionRef.current;
       const snapshot: RealtimeSetRow = { ...targetRow };
       const nextSets = sets.filter((_, rowIdx) => rowIdx !== idx);
       setSets(nextSets);
-      setPrefilledForExercise('');
       setActiveWeightIdx(null);
       setRealtimeError('');
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
@@ -414,6 +421,7 @@ export function useRealtimeRecord({
         actionLabel: '元に戻す',
         durationMs: 5500,
         onAction: () => {
+          if (sessionRef.current !== session) return;
           setSets((current) => {
             if (current.length >= REALTIME_CONFIG.maxSets) return current;
             const insertAt = Math.min(idx, current.length);
@@ -422,38 +430,30 @@ export function useRealtimeRecord({
             persistDraftState(selectedBodyPart, exerciseName, memo, restored);
             return restored;
           });
-          setPrefilledForExercise('');
         },
       });
     },
     [confirmAction, exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast]
   );
 
-  const resetFormToCreateMode = useCallback(
-    (preserveInputs = false) => {
-      setEditingId(null);
-      setRealtimeError('');
-      setActiveWeightIdx(null);
-
-      if (!preserveInputs) {
-        setMemo('');
-        setSelectedBodyPart('chest');
-        const nextSets = createDefaultRealtimeSets();
-        setSets(nextSets);
-        setPrefilledForExercise('');
-        const nextPrefill = computeNextSetsForExercise(exerciseName, nextSets, '', null);
-        setSets(nextPrefill.sets);
-        setPrefilledForExercise(nextPrefill.prefilledForExercise);
-      }
-    },
-    [computeNextSetsForExercise, exerciseName]
-  );
+  const resetFormToCreateMode = useCallback(() => {
+    sessionRef.current += 1;
+    setInWorkout(false);
+    setEditingId(null);
+    setRealtimeError('');
+    setActiveWeightIdx(null);
+    setMemo('');
+    setExerciseName('');
+    setSelectedBodyPart('chest');
+    setSets(createDefaultRealtimeSets());
+  }, []);
 
   const startEditWorkout = useCallback(
     (id: string) => {
       const target = workouts.find((w) => w.id === id);
       if (!target) return;
 
+      sessionRef.current += 1;
       setEditingId(target.id);
       setSelectedDate(target.date);
       setSelectedBodyPart(BODY_PART_MAP[target.bodyPart] ? target.bodyPart : 'chest');
@@ -467,7 +467,6 @@ export function useRealtimeRecord({
         completed: true,
       }));
       setSets(editSets);
-      setPrefilledForExercise('');
       setActiveWeightIdx(null);
       setRealtimeError('');
 
@@ -507,36 +506,14 @@ export function useRealtimeRecord({
 
     onExerciseSaved(firstRec.exerciseName);
     if (editingId) {
-      setEditingId(null);
-      setActiveWeightIdx(null);
-      setMemo('');
-      setSelectedBodyPart('chest');
-      setSets(createDefaultRealtimeSets());
-      setPrefilledForExercise('');
+      resetFormToCreateMode();
       onWorkoutCompleted();
       if (save.status === 'saved') showToast(`${firstRec.exerciseName} の記録を更新しました`, false);
       return;
     }
 
     const prCheck = evaluateSessionPR(workouts, result.records);
-    clearRealtimeDraft();
-    setMemo('');
-    setActiveWeightIdx(null);
-    const freshSets = createDefaultRealtimeSets();
-    const prevSession = getPreviousSessionSets([...workouts], exerciseName.trim());
-    if (prevSession) {
-      setSets(
-        buildInitialRealtimeSets(prevSession, REALTIME_CONFIG.defaultSetCount).map((row) => ({
-          ...row,
-          isAutoPrefilled: true,
-        }))
-      );
-      setPrefilledForExercise(normalizeExerciseName(exerciseName));
-    } else {
-      setSets(freshSets);
-      setPrefilledForExercise('');
-    }
-    onWorkoutCompleted();
+    endWorkout();
 
     if (save.status === 'partial') return;
     if (prCheck.isOneRMPR || prCheck.isVolumePR) {
@@ -552,6 +529,8 @@ export function useRealtimeRecord({
     }
   }, [
     editingId,
+    endWorkout,
+    resetFormToCreateMode,
     exerciseName,
     memo,
     onAddBatch,
@@ -594,12 +573,15 @@ export function useRealtimeRecord({
   }, [sets]);
 
   return {
+    inWorkout,
+    exerciseChange,
+    beginExerciseChange,
+    leaveWorkout,
     selectedDate,
     setSelectedDate,
     selectedBodyPart,
     setSelectedBodyPart,
     exerciseName,
-    setExerciseName,
     memo,
     sets,
     activeWeightIdx,

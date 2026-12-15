@@ -483,6 +483,32 @@ body.is-record-tab.has-timer-dock.has-timer-compact .app-main {
 }
 
 /* Record layout */
+.workout-layout {
+  max-width: 780px;
+  margin-inline: auto;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.workout-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+.workout-header .btn-secondary-sm,
+.exercise-combobox-box .start-exercise {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+.workout-header .change-exercise {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .record-layout {
   display: grid;
   grid-template-columns: minmax(624px, 1.55fr) minmax(280px, 0.85fr);
@@ -4174,6 +4200,19 @@ body.is-record-tab.has-timer-dock .timer-dock {
 }
 
 @media (max-width: 768px) {
+  body.is-workout .rt-sticky-save-bar {
+    bottom: 0;
+    padding-bottom: calc(9px + env(safe-area-inset-bottom));
+  }
+
+  body.is-workout.is-record-tab.has-timer-dock .timer-dock {
+    bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+
+  body.is-workout.is-record-tab.has-timer-dock .timer-dock.is-compact {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
   .rt-sticky-save-bar {
     left: 0;
     right: 0;

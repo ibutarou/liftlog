@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { BalanceView } from '@/components/balance/BalanceView';
 import { GrowthView } from '@/components/growth/GrowthView';
 import { HistoryView } from '@/components/history/HistoryView';
@@ -69,6 +69,7 @@ export function MachoMemoApp() {
   const [historyCalendarMonth, setHistoryCalendarMonth] = useState<number | null>(null);
   const [historySelectedDate, setHistorySelectedDate] = useState<string | null>(null);
 
+  const [tutorialWorkout, setTutorialWorkout] = useState(false);
   const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [plateCalcOpen, setPlateCalcOpen] = useState(false);
   const [plateCalcTarget, setPlateCalcTarget] = useState<{ setIdx: number; initialWeight: string }>({
@@ -134,9 +135,14 @@ export function MachoMemoApp() {
     onExerciseSaved: (name) => setSelectedExercise(name),
   });
 
+  const { inWorkout, editingId, exerciseChange } = recordCtrl;
+  const showWorkout = tutorialOpen ? tutorialWorkout : inWorkout;
+  const showSaveBar = activeTab === 'record' && !exerciseChange && (showWorkout || Boolean(editingId));
+
   const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
     activeTab,
     onSelectTab: selectTab,
+    disabled: inWorkout,
   });
 
   useEffect(() => {
@@ -146,8 +152,9 @@ export function MachoMemoApp() {
   }, []);
 
   useEffect(() => {
-    document.body.classList.toggle('is-record-tab', activeTab === 'record');
-  }, [activeTab]);
+    document.body.classList.toggle('is-record-tab', showSaveBar);
+    document.body.classList.toggle('is-workout', inWorkout);
+  }, [inWorkout, showSaveBar]);
 
   useEffect(() => {
     document.body.classList.toggle('is-tutorial-open', tutorialOpen);
@@ -155,7 +162,7 @@ export function MachoMemoApp() {
 
   useEffect(() => {
     return () => {
-      document.body.classList.remove('is-record-tab', 'is-modal-open', 'is-tutorial-open');
+      document.body.classList.remove('is-record-tab', 'is-workout', 'is-modal-open', 'is-tutorial-open');
       document.documentElement.classList.remove('is-modal-open');
     };
   }, []);
@@ -167,6 +174,35 @@ export function MachoMemoApp() {
     document.documentElement.classList.toggle('is-modal-open', isAnyModalOpen);
     document.body.classList.toggle('is-modal-open', isAnyModalOpen);
   }, [isAnyModalOpen]);
+
+  const onWorkoutBack = useEffectEvent(() => {
+    if (confirmOpen) cancelConfirm();
+    else if (plateCalcOpen) handleClosePlateCalc();
+    else void recordCtrl.leaveWorkout();
+  });
+
+  // Keep one same-page entry while recording so browser Back uses the same discard guard.
+  useEffect(() => {
+    if (!inWorkout) return;
+    const pushWorkout = () => window.history.pushState({ liftlogWorkout: true }, '');
+    if (!window.history.state?.liftlogWorkout) pushWorkout();
+    const handlePop = () => {
+      pushWorkout();
+      onWorkoutBack();
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => {
+      window.removeEventListener('popstate', handlePop);
+      if (window.history.state?.liftlogWorkout) window.history.back();
+    };
+  }, [inWorkout]);
+
+  const changingExercise = exerciseChange !== null;
+  useEffect(() => {
+    if (!inWorkout) return;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    document.getElementById('record-heading')?.focus({ preventScroll: true });
+  }, [inWorkout, changingExercise]);
 
   const handleSelectTab = useCallback(
     (tab: TabId, options?: { skipAnimation?: boolean }) => {
@@ -188,7 +224,7 @@ export function MachoMemoApp() {
       if (!ok) return;
       if (!removeWorkout(id)) return;
       if (recordCtrl.editingId === id) {
-        recordCtrl.resetFormToCreateMode(false);
+        recordCtrl.resetFormToCreateMode();
       }
       showToast('記録を削除しました', false);
     },
@@ -211,7 +247,7 @@ export function MachoMemoApp() {
     setHistorySelectedDate(null);
     setHistoryCalendarYear(today.getFullYear());
     setHistoryCalendarMonth(today.getMonth());
-    recordCtrl.resetFormToCreateMode(false);
+    recordCtrl.resetFormToCreateMode();
     setImportStatusBanner(null);
     setSettingsModalOpen(false);
     showToast('全データを削除しました', false);
@@ -320,7 +356,7 @@ export function MachoMemoApp() {
       setPendingImport(null);
       setSelectedExercise('');
       setHistorySelectedDate(null);
-      recordCtrl.resetFormToCreateMode(false);
+      recordCtrl.resetFormToCreateMode();
       if (importResult.workouts.length > 0) {
         const latest = [...importResult.workouts].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
         if (latest?.date) {
@@ -453,6 +489,7 @@ export function MachoMemoApp() {
 
   const handlePrepareTutorialStep = useCallback(
     (stepIndex: number, tab: TabId) => {
+      setTutorialWorkout(stepIndex === 2);
       handleSelectTab(tab, { skipAnimation: true });
       if (tutorialReplayModeRef.current) {
         return;
@@ -496,8 +533,7 @@ export function MachoMemoApp() {
     clearRealtimeDraft();
     setSelectedExercise('');
     setHistorySelectedDate(null);
-    recordCtrl.setExerciseName('');
-    recordCtrl.resetFormToCreateMode(false);
+    recordCtrl.resetFormToCreateMode();
     handleSelectTab('record', { skipAnimation: true });
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -542,17 +578,19 @@ export function MachoMemoApp() {
 
   return (
     <>
-      <AppHeader
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        usingSampleData={usingSampleData}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        settingsModalOpen={settingsModalOpen}
-        settingsBtnRef={settingsBtnRef}
-        onOpenSettings={() => setSettingsModalOpen(true)}
-        inert={isAnyModalOpen}
-      />
+      {!inWorkout && (
+        <AppHeader
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          usingSampleData={usingSampleData}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          settingsModalOpen={settingsModalOpen}
+          settingsBtnRef={settingsBtnRef}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+          inert={isAnyModalOpen}
+        />
+      )}
 
       <main
         ref={appMainRef}
@@ -562,6 +600,11 @@ export function MachoMemoApp() {
       >
         <div id="swipeStage" ref={swipeStageRef} className="swipe-stage">
           <RecordView
+            inWorkout={showWorkout}
+            changingFrom={changingExercise ? recordCtrl.exerciseName : null}
+            onBeginExerciseChange={inWorkout ? recordCtrl.beginExerciseChange : undefined}
+            onBack={recordCtrl.leaveWorkout}
+            selectionError={recordCtrl.realtimeError || historyError}
             isActive={activeTab === 'record'}
             skipAnimation={skipTabAnimation}
             presetModalOpen={presetModalOpen}
@@ -575,11 +618,11 @@ export function MachoMemoApp() {
             exercisePresets={exercisePresets}
             selectedDate={recordCtrl.selectedDate}
             onChangeDate={recordCtrl.setSelectedDate}
-            selectedBodyPart={recordCtrl.selectedBodyPart}
+            selectedBodyPart={exerciseChange?.bodyPart ?? recordCtrl.selectedBodyPart}
             onSelectBodyPart={recordCtrl.selectBodyPart}
-            exerciseName={recordCtrl.exerciseName}
+            exerciseName={exerciseChange?.name ?? (showWorkout && tutorialOpen && !recordCtrl.exerciseName ? 'ベンチプレス' : recordCtrl.exerciseName)}
             onChangeExerciseName={recordCtrl.updateExerciseName}
-            onSelectPresetExercise={recordCtrl.selectPresetExercise}
+            onSelectPresetExercise={tutorialOpen ? recordCtrl.updateExerciseName : recordCtrl.selectPresetExercise}
             onOpenPresetEditor={() => setPresetModalOpen(true)}
             memo={recordCtrl.memo}
             onChangeMemo={recordCtrl.updateMemo}
@@ -604,7 +647,7 @@ export function MachoMemoApp() {
             onToggleCompleted={recordCtrl.toggleSetCompleted}
             onRemoveSet={recordCtrl.removeSetRow}
             onAddSet={recordCtrl.addSetRow}
-            onCancelEdit={() => recordCtrl.resetFormToCreateMode(false)}
+            onCancelEdit={recordCtrl.resetFormToCreateMode}
             onStartEditWorkout={recordCtrl.startEditWorkout}
           />
 
@@ -650,7 +693,7 @@ export function MachoMemoApp() {
             onClearSelectedDate={() => setHistorySelectedDate(null)}
             onAddForDate={(targetDate) => {
               recordCtrl.setSelectedDate(targetDate);
-              recordCtrl.resetFormToCreateMode(true);
+              recordCtrl.resetFormToCreateMode();
               handleSelectTab('record');
               requestAnimationFrame(() => {
                 recordCtrl.inputExerciseRef.current?.focus();
@@ -664,7 +707,7 @@ export function MachoMemoApp() {
         </div>
       </main>
 
-      {activeTab === 'record' ? (
+      {showSaveBar ? (
         <StickySaveBar
           completedCount={recordCtrl.progressStats.completedCount}
           totalCount={recordCtrl.progressStats.totalCount}
@@ -694,7 +737,7 @@ export function MachoMemoApp() {
         onSelectPreset={(sec) => timerCtrl.start(sec)}
       />
 
-      <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isAnyModalOpen} />
+      {!inWorkout && <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isAnyModalOpen} />}
 
       <PresetEditorModal
         isOpen={presetModalOpen}

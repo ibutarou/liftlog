@@ -1211,6 +1211,12 @@ export function buildWorkoutsFromRealtimeSets({
   };
 }
 
+export function hasUnsavedWorkoutInput(sets: ReadonlyArray<RealtimeSetRow>, memo: string): boolean {
+  return Boolean(memo.trim()) || sets.some((row) =>
+    row.completed || (!row.isAutoPrefilled && Boolean(row.weight.trim() || row.reps.trim()))
+  );
+}
+
 /**
  * Copies only weight or reps into unfinished rows at matching set indices.
  */

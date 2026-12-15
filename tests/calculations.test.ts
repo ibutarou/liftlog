@@ -33,6 +33,7 @@ import {
   formatWeightDisplay,
   generateBalanceAdvice,
   getExerciseHistoryForPeriod,
+  hasUnsavedWorkoutInput,
   getExerciseHistoryWithPR,
   getNextSetInitialValues,
   getPreviousRecord,
@@ -624,6 +625,21 @@ describe('calculations and chart helpers', () => {
     );
     expect(plusWhileIdle.durationSec).toBe(105);
     expect(plusWhileIdle.remainingMs).toBe(105000);
+  });
+
+  it('leaves unused blank or automatically filled sets without a prompt', () => {
+    expect(hasUnsavedWorkoutInput([
+      { weight: '', reps: '', completed: false },
+      { weight: '65', reps: '8', completed: false, isAutoPrefilled: true },
+    ], '  ')).toBe(false);
+  });
+
+  it('protects completed sets, partial manual input, bodyweight and notes on exit', () => {
+    const row = { weight: '', reps: '', completed: false };
+    expect(hasUnsavedWorkoutInput([{ ...row, weight: '0' }], '')).toBe(true);
+    expect(hasUnsavedWorkoutInput([{ ...row, reps: '1' }], '')).toBe(true);
+    expect(hasUnsavedWorkoutInput([{ ...row, completed: true, isAutoPrefilled: true }], '')).toBe(true);
+    expect(hasUnsavedWorkoutInput([row], 'フォーム確認')).toBe(true);
   });
 
   it('applyPreviousSessionField copies weight and reps independently and expands set count when needed', () => {
