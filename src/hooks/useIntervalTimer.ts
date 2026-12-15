@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { adjustTimerState, computeTimerRemainingMs } from '@/lib/calculations';
 import { TIMER_CONFIG } from '@/lib/constants';
 import { loadTimerPrefs, saveTimerPrefs } from '@/lib/storage';
-import type { TimerPrefs, TimerState, ToastVariant } from '@/types/workout';
+import type { TimerPrefs, TimerState, ToastOptions, ToastVariant } from '@/types/workout';
 
-type ShowToastFn = (message: string, variant?: boolean | ToastVariant) => void;
+type ShowToastFn = (message: string, variant?: boolean | ToastVariant, options?: ToastOptions) => void;
 
 function createInitialTimerState(): TimerState {
   return {
@@ -205,19 +205,62 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     }));
   }, [clearAutoHide, unlockAudioContext]);
 
-  const close = useCallback(() => {
-    clearAutoHide();
-    stopLoop();
-    setTimer((prev) => ({
-      ...prev,
-      visible: false,
-      status: 'idle',
-      endTimestamp: null,
-      remainingMs: prev.durationSec * 1000,
-      expandedMobile: false,
-      compact: false,
-    }));
-  }, [clearAutoHide, stopLoop]);
+  const close = useCallback(
+    (options?: { allowUndo?: boolean }) => {
+      const current = timerRef.current;
+      const now = Date.now();
+      const remainingSnapshotMs = computeTimerRemainingMs(current, now);
+      const canUndo =
+        Boolean(options?.allowUndo) &&
+        current.visible &&
+        (current.status === 'running' || current.status === 'paused') &&
+        remainingSnapshotMs > 1000;
+      const prevStatus = current.status;
+      const prevDurationSec = current.durationSec;
+      const prevCompact = current.compact;
+
+      clearAutoHide();
+      stopLoop();
+      setTimer((prev) => ({
+        ...prev,
+        visible: false,
+        status: 'idle',
+        endTimestamp: null,
+        remainingMs: prev.durationSec * 1000,
+        expandedMobile: false,
+        compact: false,
+      }));
+
+      if (canUndo) {
+        showToast('タイマーを終了しました', false, {
+          actionLabel: '元に戻す',
+          durationMs: 5000,
+          onAction: () => {
+            clearAutoHide();
+            const restoredNow = Date.now();
+            setNowMs(restoredNow);
+            const restored: TimerState = {
+              ...timerRef.current,
+              visible: true,
+              durationSec: prevDurationSec,
+              remainingMs: remainingSnapshotMs,
+              status: prevStatus,
+              endTimestamp: prevStatus === 'running' ? restoredNow + remainingSnapshotMs : null,
+              compact: prevCompact,
+              expandedMobile: false,
+            };
+            timerRef.current = restored;
+            setTimer(restored);
+            if (prevStatus === 'running') {
+              unlockAudioContext();
+              ensureLoop();
+            }
+          },
+        });
+      }
+    },
+    [clearAutoHide, ensureLoop, showToast, stopLoop, unlockAudioContext]
+  );
 
   const start = useCallback(
     (durationSecOverride?: number) => {

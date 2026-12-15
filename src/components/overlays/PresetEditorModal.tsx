@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useModalBehavior } from '@/hooks/useModalBehavior';
 import { normalizeExerciseName } from '@/lib/calculations';
 import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
 import type { BodyPartId, ExercisePresetsMap, Workout } from '@/types/workout';
@@ -36,48 +37,15 @@ export function PresetEditorModal({
     if (!isOpen) return;
     setModalPart(initialBodyPart);
     setNewName('');
-    if (overlayRef.current) overlayRef.current.scrollTop = 0;
+  }, [initialBodyPart, isOpen]);
 
-    const handleEscape = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        onClose();
-      }
-    };
-
-    const handleScrollBlock = (ev: Event) => {
-      const dialog = dialogRef.current;
-      if (!dialog || !(ev.target instanceof Node) || !dialog.contains(ev.target)) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (dialog.scrollHeight <= dialog.clientHeight + 1) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (ev.type === 'wheel' && ev instanceof WheelEvent) {
-        const atTop = dialog.scrollTop <= 0 && ev.deltaY < 0;
-        const atBottom = dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 1 && ev.deltaY > 0;
-        if (atTop || atBottom) {
-          if (ev.cancelable) ev.preventDefault();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('wheel', handleScrollBlock, { passive: false });
-    window.addEventListener('touchmove', handleScrollBlock, { passive: false });
-
-    requestAnimationFrame(() => {
-      inputRef.current?.focus({ preventScroll: true });
-    });
-
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('wheel', handleScrollBlock);
-      window.removeEventListener('touchmove', handleScrollBlock);
-    };
-  }, [initialBodyPart, isOpen, onClose]);
+  useModalBehavior({
+    isOpen,
+    overlayRef,
+    dialogRef,
+    initialFocusRef: inputRef,
+    onEscape: onClose,
+  });
 
   const targetPart = BODY_PART_MAP[modalPart] ? modalPart : 'chest';
   const partObj = BODY_PART_MAP[targetPart];
@@ -183,10 +151,11 @@ export function PresetEditorModal({
                   type="button"
                   className="chip-btn is-editable"
                   data-remove-preset={name}
+                  title={name}
                   aria-label={`${name}をショートカットから削除`}
                   onClick={() => onRemovePreset(targetPart, name)}
                 >
-                  <span>{name}</span>
+                  <span className="chip-label">{name}</span>
                   <span className="chip-remove-icon" aria-hidden="true">
                     ×
                   </span>
@@ -234,6 +203,7 @@ export function PresetEditorModal({
                     type="button"
                     className="chip-btn is-suggestion"
                     data-add-history-preset={name}
+                    title={name}
                     onClick={() => onAddPreset(targetPart, name)}
                   >
                     ＋ {name}

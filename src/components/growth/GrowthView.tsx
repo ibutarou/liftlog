@@ -106,6 +106,7 @@ export function GrowthView({
                     type="button"
                     className={`segment-btn${active ? ' is-active' : ''}`}
                     data-growth-period={opt.value}
+                    aria-pressed={active}
                     onClick={() => onChangeGrowthPeriod(opt.value)}
                   >
                     {opt.label}
@@ -118,6 +119,7 @@ export function GrowthView({
                 type="button"
                 className={`segment-btn${growthMetric === 'oneRM' ? ' is-active' : ''}`}
                 data-growth-metric="oneRM"
+                aria-pressed={growthMetric === 'oneRM'}
                 onClick={() => onChangeGrowthMetric('oneRM')}
               >
                 推定1RM (kg)
@@ -126,6 +128,7 @@ export function GrowthView({
                 type="button"
                 className={`segment-btn${growthMetric === 'volume' ? ' is-active' : ''}`}
                 data-growth-metric="volume"
+                aria-pressed={growthMetric === 'volume'}
                 onClick={() => onChangeGrowthMetric('volume')}
               >
                 総ボリューム (kg)
@@ -168,6 +171,8 @@ export function GrowthView({
                   type="button"
                   className={`chip-btn${active ? ' is-active' : ''}`}
                   data-growth-chip={ex.name}
+                  title={ex.name}
+                  aria-pressed={active}
                   onClick={() => onSelectExercise(ex.name)}
                 >
                   {ex.name}

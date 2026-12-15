@@ -42,6 +42,7 @@ export function MobileBottomNav({ activeTab, onSelectTab, inert = false }: Mobil
           type="button"
           className={`mobile-tab${activeTab === item.id ? ' is-active' : ''}`}
           data-tab={item.id}
+          aria-current={activeTab === item.id ? 'page' : undefined}
           onClick={() => onSelectTab(item.id)}
         >
           <span className="mobile-tab-icon" aria-hidden="true">

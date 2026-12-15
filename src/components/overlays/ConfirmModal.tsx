@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+import { useModalBehavior } from '@/hooks/useModalBehavior';
 
 interface ConfirmModalProps {
   isOpen: boolean;
@@ -27,56 +28,19 @@ export function ConfirmModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const okBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    if (modalRef.current) modalRef.current.scrollTop = 0;
-
-    const handleKeydown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        onCancel();
-      }
-    };
-
-    const handleScrollBlock = (ev: Event) => {
-      const dialog = dialogRef.current;
-      if (!dialog || !(ev.target instanceof Node) || !dialog.contains(ev.target)) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (dialog.scrollHeight <= dialog.clientHeight + 1) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (ev.type === 'wheel' && ev instanceof WheelEvent) {
-        const atTop = dialog.scrollTop <= 0 && ev.deltaY < 0;
-        const atBottom = dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 1 && ev.deltaY > 0;
-        if (atTop || atBottom) {
-          if (ev.cancelable) ev.preventDefault();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeydown);
-    window.addEventListener('wheel', handleScrollBlock, { passive: false });
-    window.addEventListener('touchmove', handleScrollBlock, { passive: false });
-
-    requestAnimationFrame(() => {
-      okBtnRef.current?.focus({ preventScroll: true });
-    });
-
-    return () => {
-      window.removeEventListener('keydown', handleKeydown);
-      window.removeEventListener('wheel', handleScrollBlock);
-      window.removeEventListener('touchmove', handleScrollBlock);
-    };
-  }, [isOpen, onCancel]);
+  useModalBehavior({
+    isOpen,
+    overlayRef: modalRef,
+    dialogRef,
+    initialFocusRef: okBtnRef,
+    onEscape: onCancel,
+  });
 
   return (
     <div
       ref={modalRef}
       id="confirmActionModal"
-      className="modal-overlay"
+      className="modal-overlay is-child-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirmModalTitle"

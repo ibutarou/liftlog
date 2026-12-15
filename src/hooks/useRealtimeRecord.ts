@@ -435,11 +435,20 @@ export function useRealtimeRecord({
       showToast(`1種目あたり最大${REALTIME_CONFIG.maxSets}セットまで追加できます`, false);
       return;
     }
+    const nextIdx = sets.length;
     const prevSession = getPreviousSessionSets(workouts, exerciseName.trim());
     const nextRow = getNextSetInitialValues(sets, prevSession);
     const nextSets = [...sets, { ...nextRow, isAutoPrefilled: true }];
     setSets(nextSets);
     persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
+    if (typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        const addedRow = document.querySelector(`.rt-set-row[data-set-idx="${nextIdx}"]`);
+        if (addedRow instanceof HTMLElement && typeof addedRow.scrollIntoView === 'function') {
+          addedRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
   }, [exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast, workouts]);
 
   const removeSetRow = useCallback(
@@ -464,6 +473,25 @@ export function useRealtimeRecord({
       setActiveWeightIdx(null);
       clearRealtimeErrors();
       persistDraftState(selectedBodyPart, exerciseName, memo, nextSets);
+
+      if (typeof window !== 'undefined') {
+        const nextFocusIdx = Math.min(idx, nextSets.length - 1);
+        const wasFocusedOnRemove =
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement.hasAttribute('data-remove-set-idx');
+        requestAnimationFrame(() => {
+          const targetRow = document.querySelector(`.rt-set-row[data-set-idx="${nextFocusIdx}"]`);
+          if (targetRow instanceof HTMLElement && typeof targetRow.scrollIntoView === 'function') {
+            targetRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+          if (wasFocusedOnRemove) {
+            const nextBtn = document.querySelector(`[data-remove-set-idx="${nextFocusIdx}"]`);
+            if (nextBtn instanceof HTMLElement && !nextBtn.hidden) {
+              nextBtn.focus({ preventScroll: true });
+            }
+          }
+        });
+      }
 
       showToast(`${idx + 1}セット目を削除しました`, false, {
         actionLabel: '元に戻す',

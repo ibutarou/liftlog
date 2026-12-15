@@ -51,6 +51,7 @@ import {
 } from '@/lib/calculations';
 import {
   buildGrowthXAxisLabels,
+  computeChartTooltipPosition,
   computeGrowthChartLayout,
   computeGrowthYAxisScale,
 } from '@/lib/chartHelpers';
@@ -1094,5 +1095,55 @@ describe('calculations and chart helpers', () => {
     expect(normalizeForSearch('懸垂（チンニング）').includes(normalizeForSearch('ちんにんぐ'))).toBe(true);
     expect(normalizeForSearch('  ＢＥＮＣＨ  ')).toBe('bench');
     expect(normalizeForSearch(null)).toBe('');
+  });
+
+  it('computeChartTooltipPosition clamps tooltips within container edges and flips below near top', () => {
+    // Left edge clamp
+    const leftEdge = computeChartTooltipPosition({
+      anchorX: 12,
+      anchorY: 160,
+      containerWidth: 340,
+      containerHeight: 268,
+      tooltipWidth: 200,
+      tooltipHeight: 80,
+    });
+    expect(leftEdge.left).toBe(108);
+    expect(leftEdge.isBelow).toBe(false);
+
+    // Right edge clamp
+    const rightEdge = computeChartTooltipPosition({
+      anchorX: 332,
+      anchorY: 160,
+      containerWidth: 340,
+      containerHeight: 268,
+      tooltipWidth: 200,
+      tooltipHeight: 80,
+    });
+    expect(rightEdge.left).toBe(232);
+    expect(rightEdge.isBelow).toBe(false);
+
+    // Top edge flips below anchor
+    const topEdge = computeChartTooltipPosition({
+      anchorX: 170,
+      anchorY: 30,
+      containerWidth: 340,
+      containerHeight: 268,
+      tooltipWidth: 180,
+      tooltipHeight: 80,
+    });
+    expect(topEdge.isBelow).toBe(true);
+    expect(topEdge.top).toBeGreaterThanOrEqual(30);
+    expect(topEdge.top + 80).toBeLessThanOrEqual(268);
+
+    // Narrow container keeps tooltip centered safely
+    const narrow = computeChartTooltipPosition({
+      anchorX: 40,
+      anchorY: 140,
+      containerWidth: 180,
+      containerHeight: 220,
+      tooltipWidth: 240,
+      tooltipHeight: 70,
+    });
+    expect(narrow.left).toBe(90);
   });
 });

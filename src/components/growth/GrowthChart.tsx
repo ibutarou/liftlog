@@ -5,6 +5,7 @@ import { EmptyGrowthIcon } from '@/components/icons/UiIcons';
 import { formatWeightDisplay } from '@/lib/calculations';
 import {
   buildGrowthXAxisLabels,
+  computeChartTooltipPosition,
   computeGrowthChartLayout,
   computeGrowthYAxisScale,
   formatNumber,
@@ -60,6 +61,28 @@ export function GrowthChart({
     setSelectedIdx(null);
     setHoveredIdx(null);
   }, [history, metric]);
+
+  useEffect(() => {
+    if (selectedIdx === null && hoveredIdx === null) return;
+    const handleOutsidePointerDown = (ev: PointerEvent) => {
+      if (!(ev.target instanceof Node) || !wrapRef.current?.contains(ev.target)) {
+        setSelectedIdx(null);
+        setHoveredIdx(null);
+      }
+    };
+    const handleKeydown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setSelectedIdx(null);
+        setHoveredIdx(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    window.addEventListener('keydown', handleKeydown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+      window.removeEventListener('keydown', handleKeydown);
+    };
+  }, [hoveredIdx, selectedIdx]);
 
   useEffect(() => {
     const measure = () => {
@@ -137,24 +160,15 @@ export function GrowthChart({
     if (!activePoint || !wrapRef.current || !tooltipRef.current) return;
     const rect = wrapRef.current.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const tipW = tooltipRef.current.offsetWidth || 200;
-    const tipH = tooltipRef.current.offsetHeight || 80;
-    const padX = 8;
-    const halfW = Math.min(tipW / 2, Math.max(0, rect.width / 2 - padX));
-    const anchorX = (activePoint.x / layout.W) * rect.width;
-    const anchorY = (activePoint.y / layout.H) * rect.height;
-
-    const minCenter = halfW + padX;
-    const maxCenter = Math.max(minCenter, rect.width - halfW - padX);
-    const leftPx = Math.min(maxCenter, Math.max(minCenter, anchorX));
-
-    if (anchorY - tipH - 14 < 4) {
-      const topPx = Math.max(4, Math.min(rect.height - tipH - 4, anchorY + 16));
-      setTooltipPos({ left: leftPx, top: topPx, isBelow: true });
-    } else {
-      const topPx = Math.max(tipH + 6, Math.min(rect.height - 8, anchorY - 12));
-      setTooltipPos({ left: leftPx, top: topPx, isBelow: false });
-    }
+    const pos = computeChartTooltipPosition({
+      anchorX: (activePoint.x / layout.W) * rect.width,
+      anchorY: (activePoint.y / layout.H) * rect.height,
+      containerWidth: rect.width,
+      containerHeight: rect.height,
+      tooltipWidth: tooltipRef.current.offsetWidth || 200,
+      tooltipHeight: tooltipRef.current.offsetHeight || 80,
+    });
+    setTooltipPos(pos);
   }, [activePoint, layout.H, layout.W]);
 
   if (entries.length === 0) {
@@ -278,11 +292,25 @@ export function GrowthChart({
                 data-point-idx={p.idx}
                 tabIndex={0}
                 role="button"
+                aria-pressed={isSelected}
                 aria-label={`${p.entry.date} ${formatNumber(p.val)}${isOneRM ? 'kg' : 'kgボリューム'}`}
-                onMouseEnter={() => setHoveredIdx(p.idx)}
-                onFocus={() => setHoveredIdx(p.idx)}
-                onMouseLeave={() => setHoveredIdx(null)}
+                onPointerEnter={(ev) => {
+                  if (ev.pointerType === 'mouse') setHoveredIdx(p.idx);
+                }}
+                onPointerLeave={(ev) => {
+                  if (ev.pointerType === 'mouse') setHoveredIdx(null);
+                }}
+                onFocus={(ev) => {
+                  if (ev.currentTarget.matches(':focus-visible')) setHoveredIdx(p.idx);
+                }}
                 onBlur={() => setHoveredIdx(null)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    setHoveredIdx(null);
+                    setSelectedIdx((prev) => (prev === p.idx ? null : p.idx));
+                  }
+                }}
                 onClick={(ev) => {
                   ev.stopPropagation();
                   setHoveredIdx(null);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useModalBehavior } from '@/hooks/useModalBehavior';
 import { computeTutorialPopoverPosition } from '@/lib/calculations';
 import type { TabId } from '@/types/workout';
 
@@ -78,11 +79,20 @@ export function TutorialOverlay({
 
   const spotlightRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const nextBtnRef = useRef<HTMLButtonElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
   const onPrepareStepRef = useRef(onPrepareStep);
   const onCompleteRef = useRef(onComplete);
   onPrepareStepRef.current = onPrepareStep;
   onCompleteRef.current = onComplete;
+
+  useModalBehavior({
+    isOpen,
+    dialogRef: cardRef,
+    initialFocusRef: nextBtnRef,
+    blockScroll: true,
+    restoreFocus: true,
+  });
 
   const getSafeViewportInsets = useCallback(() => {
     const headerEl = document.querySelector('.app-header');
@@ -298,6 +308,7 @@ export function TutorialOverlay({
             戻る
           </button>
           <button
+            ref={nextBtnRef}
             type="button"
             id="tutorialNextBtn"
             className="btn-primary-sm"

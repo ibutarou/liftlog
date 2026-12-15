@@ -166,6 +166,7 @@ export function HistoryView({
                     type="button"
                     className={`chip-btn${active ? ' is-active' : ''}`}
                     data-history-part={item.id}
+                    aria-pressed={active}
                     onClick={() => onChangePartFilter(item.id)}
                   >
                     {item.label}

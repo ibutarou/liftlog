@@ -140,10 +140,14 @@ export function MachoMemoApp() {
   const showWorkout = tutorialOpen ? tutorialWorkout : inWorkout;
   const showSaveBar = activeTab === 'record' && !exerciseChange && (showWorkout || Boolean(editingId));
 
+  const isAnyModalOpen =
+    settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
+  const isBackgroundBlocked = isAnyModalOpen || tutorialOpen;
+
   const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
     activeTab,
     onSelectTab: selectTab,
-    disabled: inWorkout,
+    disabled: inWorkout || isBackgroundBlocked,
   });
 
   useEffect(() => {
@@ -167,9 +171,6 @@ export function MachoMemoApp() {
       document.documentElement.classList.remove('is-modal-open');
     };
   }, []);
-
-  const isAnyModalOpen =
-    settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
 
   useEffect(() => {
     document.documentElement.classList.toggle('is-modal-open', isAnyModalOpen);
@@ -518,14 +519,7 @@ export function MachoMemoApp() {
       if (tutorialReplayModeRef.current) {
         return;
       }
-      if (stepIndex === 0 || stepIndex === 1) {
-        recordCtrl.setSelectedBodyPart('chest');
-        recordCtrl.updateExerciseName('ベンチプレス');
-      } else if (stepIndex === 2) {
-        if (!recordCtrl.exerciseName.trim()) {
-          recordCtrl.updateExerciseName('ベンチプレス');
-        }
-      } else if (stepIndex === 3) {
+      if (stepIndex === 3) {
         setSelectedExercise('ベンチプレス');
         setGrowthMetric('oneRM');
       } else if (stepIndex === 4) {
@@ -538,10 +532,11 @@ export function MachoMemoApp() {
         setHistorySelectedDate(null);
       }
     },
-    [handleSelectTab, recordCtrl]
+    [handleSelectTab]
   );
 
   const handleCompleteTutorial = useCallback(() => {
+    setTutorialWorkout(false);
     if (tutorialReplayModeRef.current) {
       tutorialReplayModeRef.current = false;
       setTutorialOpen(false);
@@ -612,15 +607,15 @@ export function MachoMemoApp() {
           settingsModalOpen={settingsModalOpen}
           settingsBtnRef={settingsBtnRef}
           onOpenSettings={() => setSettingsModalOpen(true)}
-          inert={isAnyModalOpen}
+          inert={isBackgroundBlocked}
         />
       )}
 
       <main
         ref={appMainRef}
         className="app-main"
-        aria-hidden={isAnyModalOpen ? true : undefined}
-        {...(isAnyModalOpen ? { inert: true as unknown as boolean } : {})}
+        aria-hidden={isBackgroundBlocked ? true : undefined}
+        {...(isBackgroundBlocked ? { inert: true as unknown as boolean } : {})}
       >
         <div id="swipeStage" ref={swipeStageRef} className="swipe-stage">
           <RecordView
@@ -642,9 +637,19 @@ export function MachoMemoApp() {
             exercisePresets={exercisePresets}
             selectedDate={recordCtrl.selectedDate}
             onChangeDate={recordCtrl.setSelectedDate}
-            selectedBodyPart={exerciseChange?.bodyPart ?? recordCtrl.selectedBodyPart}
+            selectedBodyPart={
+              exerciseChange?.bodyPart ??
+              (tutorialOpen && usingSampleData ? 'chest' : recordCtrl.selectedBodyPart)
+            }
             onSelectBodyPart={recordCtrl.selectBodyPart}
-            exerciseName={exerciseChange?.name ?? (showWorkout && tutorialOpen && !recordCtrl.exerciseName ? 'ベンチプレス' : recordCtrl.exerciseName)}
+            exerciseName={
+              exerciseChange?.name ??
+              (tutorialOpen && usingSampleData
+                ? 'ベンチプレス'
+                : showWorkout && tutorialOpen && !recordCtrl.exerciseName
+                ? 'ベンチプレス'
+                : recordCtrl.exerciseName)
+            }
             onChangeExerciseName={recordCtrl.updateExerciseName}
             onSelectPresetExercise={tutorialOpen ? recordCtrl.updateExerciseName : recordCtrl.selectPresetExercise}
             onOpenPresetEditor={() => setPresetModalOpen(true)}
@@ -741,7 +746,7 @@ export function MachoMemoApp() {
           progressRatio={timerCtrl.progressRatio}
           isWarning={timerCtrl.isWarning}
           isFlashing={timerCtrl.isFlashing}
-          inert={isAnyModalOpen}
+          inert={isBackgroundBlocked}
           onToggleRunning={timerCtrl.toggleRunning}
           onAdjust={timerCtrl.adjust}
           onReset={timerCtrl.reset}
@@ -749,7 +754,7 @@ export function MachoMemoApp() {
           onToggleExpandMobile={timerCtrl.toggleExpandMobile}
           onToggleCompact={timerCtrl.toggleCompact}
           onExpandFromCompact={timerCtrl.expandFromCompact}
-          onClose={timerCtrl.close}
+          onClose={() => timerCtrl.close({ allowUndo: true })}
           onSelectPreset={(sec) => timerCtrl.start(sec)}
         />
 
@@ -761,12 +766,12 @@ export function MachoMemoApp() {
             editingId={recordCtrl.editingId}
             realtimeError={recordCtrl.realtimeError || historyError}
             onFinish={recordCtrl.handleFinishWorkout}
-            inert={isAnyModalOpen}
+            inert={isBackgroundBlocked}
           />
         ) : null}
       </div>
 
-      {!inWorkout && <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isAnyModalOpen} />}
+      {!inWorkout && <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isBackgroundBlocked} />}
 
       <PresetEditorModal
         isOpen={presetModalOpen}

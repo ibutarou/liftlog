@@ -12,7 +12,7 @@ import {
   sortWorkoutsNewestFirst,
 } from '@/lib/calculations';
 import { formatNumber } from '@/lib/chartHelpers';
-import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
+import { BODY_PARTS, BODY_PART_MAP, REALTIME_CONFIG } from '@/lib/constants';
 import type {
   BodyPartId,
   ExercisePresetsMap,
@@ -294,6 +294,7 @@ export function RecordView({
                           type="button"
                           className={`chip-btn${isCurrent ? ' is-active' : ''}`}
                           data-preset-exercise={name}
+                          title={name}
                           onClick={() => onSelectPresetExercise(name)}
                         >
                           {name}
@@ -448,8 +449,16 @@ export function RecordView({
                 </div>
               </div>
 
-              <button type="button" id="addRealtimeSetBtn" className="rt-add-set-btn" onClick={onAddSet}>
-                ＋ セット追加
+              <button
+                type="button"
+                id="addRealtimeSetBtn"
+                className="rt-add-set-btn"
+                disabled={sets.length >= REALTIME_CONFIG.maxSets}
+                onClick={onAddSet}
+              >
+                {sets.length >= REALTIME_CONFIG.maxSets
+                  ? `最大${REALTIME_CONFIG.maxSets}セットに達しました`
+                  : '＋ セット追加'}
               </button>
 
               <div className="field-group rt-memo-group">
