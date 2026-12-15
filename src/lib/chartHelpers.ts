@@ -137,3 +137,50 @@ export function computeGrowthChartLayout({
     maxLabels: 6,
   };
 }
+
+export interface ChartTooltipPosition {
+  left: number;
+  top: number;
+  isBelow: boolean;
+}
+
+/**
+ * Computes viewport/container-clamped tooltip coordinates above or below a chart point.
+ */
+export function computeChartTooltipPosition({
+  anchorX,
+  anchorY,
+  containerWidth,
+  containerHeight,
+  tooltipWidth,
+  tooltipHeight,
+  padX = 8,
+  gapY = 12,
+}: {
+  anchorX: number;
+  anchorY: number;
+  containerWidth: number;
+  containerHeight: number;
+  tooltipWidth: number;
+  tooltipHeight: number;
+  padX?: number;
+  gapY?: number;
+}): ChartTooltipPosition {
+  const cw = Math.max(1, Number(containerWidth) || 0);
+  const ch = Math.max(1, Number(containerHeight) || 0);
+  const tw = Math.max(1, Number(tooltipWidth) || 180);
+  const th = Math.max(1, Number(tooltipHeight) || 72);
+
+  const halfW = Math.min(tw / 2, Math.max(0, cw / 2 - padX));
+  const minCenter = halfW + padX;
+  const maxCenter = Math.max(minCenter, cw - halfW - padX);
+  const left = Math.min(maxCenter, Math.max(minCenter, anchorX));
+
+  if (anchorY - th - gapY < 4) {
+    const top = Math.max(4, Math.min(Math.max(4, ch - th - 4), anchorY + gapY + 4));
+    return { left, top, isBelow: true };
+  }
+
+  const top = Math.max(th + 4, Math.min(Math.max(th + 4, ch - 4), anchorY - gapY));
+  return { left, top, isBelow: false };
+}

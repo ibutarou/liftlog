@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+import { useModalBehavior } from '@/hooks/useModalBehavior';
 import type { ImportStatusBannerState } from '@/types/workout';
 
 interface SettingsModalProps {
@@ -34,62 +35,15 @@ export function SettingsModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const wasOpenRef = useRef(false);
 
-  useEffect(() => {
-    if (!isOpen) {
-      wasOpenRef.current = false;
-      return;
-    }
-
-    if (!wasOpenRef.current) {
-      wasOpenRef.current = true;
-      if (overlayRef.current) overlayRef.current.scrollTop = 0;
-      requestAnimationFrame(() => {
-        closeBtnRef.current?.focus({ preventScroll: true });
-      });
-    }
-
-    if (isBlockedByChildModal) {
-      return;
-    }
-
-    const handleEscape = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        onClose();
-      }
-    };
-
-    const handleScrollBlock = (ev: Event) => {
-      const dialog = dialogRef.current;
-      if (!dialog || !(ev.target instanceof Node) || !dialog.contains(ev.target)) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (dialog.scrollHeight <= dialog.clientHeight + 1) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (ev.type === 'wheel' && ev instanceof WheelEvent) {
-        const atTop = dialog.scrollTop <= 0 && ev.deltaY < 0;
-        const atBottom = dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 1 && ev.deltaY > 0;
-        if (atTop || atBottom) {
-          if (ev.cancelable) ev.preventDefault();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('wheel', handleScrollBlock, { passive: false });
-    window.addEventListener('touchmove', handleScrollBlock, { passive: false });
-
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('wheel', handleScrollBlock);
-      window.removeEventListener('touchmove', handleScrollBlock);
-    };
-  }, [isBlockedByChildModal, isOpen, onClose]);
+  useModalBehavior({
+    isOpen,
+    isBlocked: isBlockedByChildModal,
+    overlayRef,
+    dialogRef,
+    initialFocusRef: closeBtnRef,
+    onEscape: onClose,
+  });
 
   return (
     <div

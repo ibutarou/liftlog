@@ -272,6 +272,28 @@ export function TimerIcon(): ReactElement {
   );
 }
 
+export function SlidersIcon(): ReactElement {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <line x1="4" y1="7" x2="20" y2="7" />
+      <circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none" />
+      <line x1="4" y1="17" x2="20" y2="17" />
+      <circle cx="15" cy="17" r="2.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function PlateDiscIcon(): ReactElement {
   return (
     <svg

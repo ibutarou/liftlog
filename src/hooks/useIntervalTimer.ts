@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { adjustTimerState, computeTimerRemainingMs } from '@/lib/calculations';
 import { TIMER_CONFIG } from '@/lib/constants';
 import { loadTimerPrefs, saveTimerPrefs } from '@/lib/storage';
-import type { TimerPrefs, TimerState, ToastVariant } from '@/types/workout';
+import type { TimerPrefs, TimerState, ToastOptions, ToastVariant } from '@/types/workout';
 
-type ShowToastFn = (message: string, variant?: boolean | ToastVariant) => void;
+type ShowToastFn = (message: string, variant?: boolean | ToastVariant, options?: ToastOptions) => void;
 
 function createInitialTimerState(): TimerState {
   return {
@@ -24,7 +24,6 @@ function createInitialTimerState(): TimerState {
 
 export function useIntervalTimer(showToast: ShowToastFn) {
   const [timer, setTimer] = useState<TimerState>(createInitialTimerState);
-  const [nowMs, setNowMs] = useState<number>(0);
   const [isFlashing, setIsFlashing] = useState(false);
 
   const timerRef = useRef<TimerState>(timer);
@@ -168,10 +167,9 @@ export function useIntervalTimer(showToast: ShowToastFn) {
 
   const tick = useCallback(() => {
     const current = timerRef.current;
-    const currentNow = Date.now();
-    setNowMs(currentNow);
     if (current.status !== 'running') return;
 
+    const currentNow = Date.now();
     const remMs = computeTimerRemainingMs(current, currentNow);
     if (remMs <= 0) {
       stopLoop();
@@ -205,19 +203,61 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     }));
   }, [clearAutoHide, unlockAudioContext]);
 
-  const close = useCallback(() => {
-    clearAutoHide();
-    stopLoop();
-    setTimer((prev) => ({
-      ...prev,
-      visible: false,
-      status: 'idle',
-      endTimestamp: null,
-      remainingMs: prev.durationSec * 1000,
-      expandedMobile: false,
-      compact: false,
-    }));
-  }, [clearAutoHide, stopLoop]);
+  const close = useCallback(
+    (options?: { allowUndo?: boolean }) => {
+      const current = timerRef.current;
+      const now = Date.now();
+      const remainingSnapshotMs = computeTimerRemainingMs(current, now);
+      const canUndo =
+        Boolean(options?.allowUndo) &&
+        current.visible &&
+        (current.status === 'running' || current.status === 'paused') &&
+        remainingSnapshotMs > 1000;
+      const prevStatus = current.status;
+      const prevDurationSec = current.durationSec;
+      const prevCompact = current.compact;
+
+      clearAutoHide();
+      stopLoop();
+      setTimer((prev) => ({
+        ...prev,
+        visible: false,
+        status: 'idle',
+        endTimestamp: null,
+        remainingMs: prev.durationSec * 1000,
+        expandedMobile: false,
+        compact: false,
+      }));
+
+      if (canUndo) {
+        showToast('タイマーを終了しました', false, {
+          actionLabel: '元に戻す',
+          durationMs: 5000,
+          onAction: () => {
+            clearAutoHide();
+            const restoredNow = Date.now();
+            const restored: TimerState = {
+              ...timerRef.current,
+              visible: true,
+              durationSec: prevDurationSec,
+              remainingMs: remainingSnapshotMs,
+              status: prevStatus,
+              endTimestamp: prevStatus === 'running' ? restoredNow + remainingSnapshotMs : null,
+              compact: prevCompact,
+              expandedMobile: false,
+            };
+            timerRef.current = restored;
+            setTimer(restored);
+            if (prevStatus === 'running') {
+              unlockAudioContext();
+              ensureLoop();
+            }
+          },
+        });
+      }
+    },
+    [clearAutoHide, ensureLoop, showToast, stopLoop, unlockAudioContext]
+  );
 
   const start = useCallback(
     (durationSecOverride?: number) => {
@@ -228,7 +268,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
       const sec =
         Number.isFinite(parsed) && parsed >= TIMER_CONFIG.minDurationSec ? Math.round(parsed) : current.durationSec;
       const startNow = Date.now();
-      setNowMs(startNow);
       const next: TimerState = {
         ...current,
         visible: true,
@@ -249,7 +288,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     clearAutoHide();
     stopLoop();
     const currentNow = Date.now();
-    setNowMs(currentNow);
     setTimer((prev) => {
       if (prev.status !== 'running') return prev;
       return {
@@ -271,7 +309,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
       return;
     }
     const resumeNow = Date.now();
-    setNowMs(resumeNow);
     const next: TimerState = {
       ...current,
       visible: true,
@@ -309,7 +346,6 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     (deltaSec: number) => {
       clearAutoHide();
       const currentNow = Date.now();
-      setNowMs(currentNow);
       const current = timerRef.current;
       const wasRunning = current.status === 'running';
       const next: TimerState = {
@@ -405,20 +441,8 @@ export function useIntervalTimer(showToast: ShowToastFn) {
     };
   }, [clearAutoHide, stopLoop, tick]);
 
-  const remMs = computeTimerRemainingMs(timer, nowMs || Date.now());
-  const remSec = Math.ceil(remMs / 1000);
-  const totalMs = Math.max(1000, (timer.durationSec || TIMER_CONFIG.defaultDurationSec) * 1000);
-  const progressRatio = timer.status === 'finished' ? 0 : Math.max(0, Math.min(1, remMs / totalMs));
-  const isWarning =
-    (timer.status === 'running' || timer.status === 'paused') &&
-    remSec > 0 &&
-    remSec <= TIMER_CONFIG.warningThresholdSec;
-
   return {
     timer,
-    remSec,
-    progressRatio,
-    isWarning,
     isFlashing,
     open,
     close,

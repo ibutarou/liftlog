@@ -6,6 +6,7 @@ import { SWIPE_CONFIG, TAB_ORDER } from '@/lib/constants';
 import type { TabId } from '@/types/workout';
 
 interface UseSwipeNavigationParams {
+  disabled?: boolean;
   activeTab: TabId;
   onSelectTab: (tab: TabId, options?: { skipAnimation?: boolean }) => void;
 }
@@ -30,7 +31,7 @@ interface PendingFinalizeHandle {
   cancelOnly: () => void;
 }
 
-export function useSwipeNavigation({ activeTab, onSelectTab }: UseSwipeNavigationParams) {
+export function useSwipeNavigation({ activeTab, onSelectTab, disabled }: UseSwipeNavigationParams) {
   const appMainRef = useRef<HTMLElement | null>(null);
   const swipeStageRef = useRef<HTMLDivElement | null>(null);
   const viewRefs = useRef<Record<TabId, HTMLElement | null>>({
@@ -85,7 +86,7 @@ export function useSwipeNavigation({ activeTab, onSelectTab }: UseSwipeNavigatio
   useEffect(() => {
     const appMain = appMainRef.current;
     const swipeStage = swipeStageRef.current;
-    if (!appMain || !swipeStage) return;
+    if (disabled || !appMain || !swipeStage) return;
 
     const isTouchDevice =
       'ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
@@ -350,7 +351,7 @@ export function useSwipeNavigation({ activeTab, onSelectTab }: UseSwipeNavigatio
       appMain.removeEventListener('touchend', finishOrCancelHorizontalSwipe);
       resetVisuals();
     };
-  }, [clearSectionSwipe, resetVisuals]);
+  }, [clearSectionSwipe, disabled, resetVisuals]);
 
   return {
     appMainRef,

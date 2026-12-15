@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { EmptyDumbbellIcon, PlateDiscIcon, TimerIcon } from '@/components/icons/UiIcons';
 import { ExerciseCombobox } from '@/components/record/ExerciseCombobox';
 import { RealtimeSetRow } from '@/components/record/RealtimeSetRow';
@@ -12,18 +12,24 @@ import {
   sortWorkoutsNewestFirst,
 } from '@/lib/calculations';
 import { formatNumber } from '@/lib/chartHelpers';
-import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
+import { BODY_PARTS, BODY_PART_MAP, REALTIME_CONFIG } from '@/lib/constants';
 import type {
   BodyPartId,
   ExercisePresetsMap,
   PlateCalculatorPrefs,
   PreviousSessionResult,
+  RealtimeFieldError,
   RealtimeSetRow as RealtimeSetRowType,
   Workout,
 } from '@/types/workout';
 
 interface RecordViewProps {
   isActive: boolean;
+  inWorkout: boolean;
+  changingFrom: string | null;
+  onBeginExerciseChange?: () => void;
+  onBack: () => void;
+  selectionError: string;
   skipAnimation?: boolean;
   presetModalOpen: boolean;
   presetToggleBtnRef: React.RefObject<HTMLButtonElement | null>;
@@ -47,6 +53,7 @@ interface RecordViewProps {
   sets: ReadonlyArray<RealtimeSetRowType>;
   activeWeightIdx: number | null;
   setActiveWeightIdx: (idx: number | null) => void;
+  fieldError: RealtimeFieldError | null;
   editingId: string | null;
   prevSession: PreviousSessionResult | null;
   progressStats: {
@@ -76,6 +83,11 @@ interface RecordViewProps {
 
 export function RecordView({
   isActive,
+  inWorkout,
+  changingFrom,
+  onBeginExerciseChange,
+  onBack,
+  selectionError,
   skipAnimation = false,
   presetModalOpen,
   presetToggleBtnRef,
@@ -99,6 +111,7 @@ export function RecordView({
   sets,
   activeWeightIdx,
   setActiveWeightIdx,
+  fieldError,
   editingId,
   prevSession,
   progressStats,
@@ -122,20 +135,6 @@ export function RecordView({
 }: RecordViewProps) {
   const setsListRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (activeWeightIdx === null) return;
-    const handlePointerDownOutside = (ev: PointerEvent) => {
-      if (!(ev.target instanceof HTMLElement)) return;
-      if (!ev.target.closest('.rt-set-row.is-weight-open')) {
-        setActiveWeightIdx(null);
-      }
-    };
-    document.addEventListener('pointerdown', handlePointerDownOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDownOutside);
-    };
-  }, [activeWeightIdx, setActiveWeightIdx]);
-
   const partObj = BODY_PART_MAP[selectedBodyPart];
   const currentPresets = Array.isArray(exercisePresets[selectedBodyPart])
     ? exercisePresets[selectedBodyPart]
@@ -152,6 +151,9 @@ export function RecordView({
 
   const trainedPartsCount = stats7.parts.filter((p) => p.sets > 0).length;
   const trimmedExercise = exerciseName.trim();
+  const changing = changingFrom !== null;
+  const selecting = !inWorkout && !editingId;
+  const pickingExercise = selecting || changing;
   const currentNormalizedExercise = normalizeExerciseName(exerciseName);
 
   return (
@@ -162,16 +164,30 @@ export function RecordView({
       aria-labelledby="record-heading"
       hidden={!isActive}
     >
-      <div className="record-layout">
+      <div className={inWorkout ? 'workout-layout' : 'record-layout'}>
         <div className="card form-card">
-          <div className="form-card-header">
+          <div className={inWorkout ? 'workout-header' : 'form-card-header'}>
+            {inWorkout && (
+              <button type="button" id="backToExercises" className="btn-secondary-sm" onClick={onBack}>
+                {changing ? 'キャンセル' : '‹ 戻る'}
+              </button>
+            )}
             <div>
-              <h1 id="record-heading" className="card-title">
-                {editingId ? '記録を編集' : 'ワークアウトを記録'}
+              <h1 id="record-heading" className="card-title" tabIndex={-1}>
+                {changing ? '種目を変更' : inWorkout ? trimmedExercise : editingId ? '記録を編集' : '種目を選択'}
               </h1>
-              <p className="card-subtitle">部位と種目を選んで1セットずつ記録</p>
+              <p className="card-subtitle">
+                {changing
+                  ? `「${changingFrom}」のセットとメモを引き継ぎます`
+                  : inWorkout ? `${partObj.label} · ${selectedDate}` : editingId ? '記録の内容を修正できます' : '種目を選ぶと記録を開始します'}
+              </p>
             </div>
-            <div className="form-header-controls">
+            {inWorkout && !changing && onBeginExerciseChange && (
+              <button type="button" className="btn-secondary-sm change-exercise" onClick={onBeginExerciseChange}>
+                種目を変更
+              </button>
+            )}
+            <div className="form-header-controls" hidden={inWorkout}>
               <label htmlFor="inputDate" className="sr-only">
                 日付
               </label>
@@ -203,7 +219,8 @@ export function RecordView({
               ev.preventDefault();
             }}
           >
-            <div className="field-group">
+            {selecting && selectionError && <p className="form-error" role="alert">{selectionError}</p>}
+            <div className="field-group" hidden={inWorkout && !changing}>
               <span className="field-label">部位</span>
               <div id="bodyPartSelector" className="body-part-pills" role="radiogroup" aria-label="部位">
                 {BODY_PARTS.map((part) => {
@@ -227,11 +244,13 @@ export function RecordView({
               </div>
             </div>
 
-            <div className="field-group exercise-field-group">
+            <div className="field-group exercise-field-group" hidden={inWorkout && !changing}>
               <label htmlFor="inputExercise" className="field-label">
                 種目名 <span className="optional-tag">入力または候補から選択</span>
               </label>
               <ExerciseCombobox
+                key={pickingExercise ? 'selection' : 'record'}
+                submitLabel={changing ? '変更' : selecting ? '開始' : undefined}
                 inputRef={inputExerciseRef}
                 value={exerciseName}
                 selectedBodyPart={selectedBodyPart}
@@ -250,6 +269,7 @@ export function RecordView({
                     ref={presetToggleBtnRef}
                     type="button"
                     id="togglePresetEditBtn"
+                    hidden={changing}
                     className="preset-edit-toggle"
                     aria-expanded={presetModalOpen}
                     aria-controls="presetEditorModal"
@@ -261,7 +281,7 @@ export function RecordView({
                 <div id="presetExerciseChips" className="preset-chips">
                   {currentPresets.length === 0 ? (
                     <span className="preset-empty-hint">
-                      ショートカット未登録（「編集」から追加できます）
+                      {changing ? '種目名を入力してください' : 'ショートカット未登録（「編集」から追加できます）'}
                     </span>
                   ) : (
                     currentPresets.map((name) => {
@@ -274,6 +294,7 @@ export function RecordView({
                           type="button"
                           className={`chip-btn${isCurrent ? ' is-active' : ''}`}
                           data-preset-exercise={name}
+                          title={name}
                           onClick={() => onSelectPresetExercise(name)}
                         >
                           {name}
@@ -285,13 +306,13 @@ export function RecordView({
               </div>
             </div>
 
-            <div id="realtimeFormBody" className="realtime-form-body">
+            <div id="realtimeFormBody" className="realtime-form-body" hidden={pickingExercise}>
               <div id="realtimePrevBar" className="rt-prev-bar">
                 {!trimmedExercise ? (
                   <span className="rt-prev-hint">種目を選択すると前回の重量・回数を別々にコピーできます</span>
                 ) : !prevSession ? (
                   <span className="rt-prev-hint">
-                    「<strong>{trimmedExercise}</strong>」の過去記録はまだありません（初回）
+                    {inWorkout ? '初めての記録です' : `「${trimmedExercise}」の過去記録はまだありません（初回）`}
                   </span>
                 ) : (
                   <>
@@ -409,9 +430,10 @@ export function RecordView({
                         hasPrevRowValues={hasPrevRowValues}
                         canRemove={sets.length > 1}
                         isSliderOpen={activeWeightIdx === idx}
+                        errorField={fieldError && fieldError.setIndex === idx ? fieldError.field : null}
                         platePrefs={platePrefs}
                         onOpenPlateCalc={(rowIdx) => onOpenPlateCalc(rowIdx)}
-                        onOpenSlider={(rowIdx) => setActiveWeightIdx(rowIdx)}
+                        onToggleSlider={(rowIdx) => setActiveWeightIdx(activeWeightIdx === rowIdx ? null : rowIdx)}
                         onCloseSlider={() => setActiveWeightIdx(null)}
                         onFieldChange={onFieldChange}
                         onStepField={onStepField}
@@ -427,8 +449,16 @@ export function RecordView({
                 </div>
               </div>
 
-              <button type="button" id="addRealtimeSetBtn" className="rt-add-set-btn" onClick={onAddSet}>
-                ＋ セット追加
+              <button
+                type="button"
+                id="addRealtimeSetBtn"
+                className="rt-add-set-btn"
+                disabled={sets.length >= REALTIME_CONFIG.maxSets}
+                onClick={onAddSet}
+              >
+                {sets.length >= REALTIME_CONFIG.maxSets
+                  ? `最大${REALTIME_CONFIG.maxSets}セットに達しました`
+                  : '＋ セット追加'}
               </button>
 
               <div className="field-group rt-memo-group">
@@ -449,7 +479,7 @@ export function RecordView({
           </form>
         </div>
 
-        <aside className="record-side">
+        <aside className="record-side" hidden={inWorkout}>
           <div className="card">
             <div className="card-header-row">
               <h2 className="card-title-sm">選択中の日付の記録</h2>
@@ -464,7 +494,7 @@ export function RecordView({
                     <EmptyDumbbellIcon />
                   </div>
                   <p className="day-empty-title">この日の記録はまだありません</p>
-                  <p className="day-empty-sub">左のフォームからトレーニングを記録しましょう</p>
+                  <p className="day-empty-sub">種目を選んでトレーニングを記録しましょう</p>
                 </div>
               ) : (
                 dayEntries.map((w) => {
@@ -482,7 +512,9 @@ export function RecordView({
                           <span>{w.exerciseName}</span>
                         </div>
                         <div className="day-workout-sub">
-                          {weightLabel} × {w.reps}回 × {w.sets}セット（{formatNumber(volume)}kg）
+                          {w.weight === 0
+                            ? `${weightLabel} × ${w.reps}回 × ${w.sets}セット（計${w.reps * w.sets}回）`
+                            : `${weightLabel} × ${w.reps}回 × ${w.sets}セット（${formatNumber(volume)}kg）`}
                         </div>
                       </div>
                       <button

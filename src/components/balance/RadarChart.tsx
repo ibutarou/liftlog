@@ -1,24 +1,53 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EmptyRadarIcon } from '@/components/icons/UiIcons';
-import { formatNumber } from '@/lib/chartHelpers';
+import { computeChartTooltipPosition, formatNumber } from '@/lib/chartHelpers';
 import type { BalanceMetric, BodyPartStatItem } from '@/types/workout';
 
 interface RadarChartProps {
   parts: ReadonlyArray<BodyPartStatItem>;
   metric: BalanceMetric;
+  hasAnyWorkouts?: boolean;
 }
 
-export function RadarChart({ parts, metric }: RadarChartProps) {
+export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
-  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{ left: number; top: number; isBelow: boolean }>({
     left: 0,
     top: 0,
     isBelow: false,
   });
+
+  useEffect(() => {
+    setSelectedIdx(null);
+    setHoveredIdx(null);
+  }, [parts, metric]);
+
+  useEffect(() => {
+    if (selectedIdx === null && hoveredIdx === null) return;
+    const handleOutsidePointerDown = (ev: PointerEvent) => {
+      if (!(ev.target instanceof Node) || !wrapRef.current?.contains(ev.target)) {
+        setSelectedIdx(null);
+        setHoveredIdx(null);
+      }
+    };
+    const handleKeydown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setSelectedIdx(null);
+        setHoveredIdx(null);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    window.addEventListener('keydown', handleKeydown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+      window.removeEventListener('keydown', handleKeydown);
+    };
+  }, [hoveredIdx, selectedIdx]);
 
   const total = parts.reduce((acc, p) => acc + (metric === 'sets' ? p.sets : p.volume), 0);
 
@@ -45,40 +74,43 @@ export function RadarChart({ parts, metric }: RadarChartProps) {
     };
   });
 
+  const activeIdx = hoveredIdx !== null ? hoveredIdx : selectedIdx;
   const activePoint = activeIdx !== null ? dataPoints[activeIdx] ?? null : null;
 
   useLayoutEffect(() => {
     if (!activePoint || !wrapRef.current || !tooltipRef.current) return;
     const rect = wrapRef.current.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const tipW = tooltipRef.current.offsetWidth || 180;
-    const tipH = tooltipRef.current.offsetHeight || 72;
-    const padX = 8;
-    const halfW = Math.min(tipW / 2, Math.max(0, rect.width / 2 - padX));
-    const anchorX = (activePoint.x / W) * rect.width;
-    const anchorY = (activePoint.y / H) * rect.height;
-
-    const minCenter = halfW + padX;
-    const maxCenter = Math.max(minCenter, rect.width - halfW - padX);
-    const leftPx = Math.min(maxCenter, Math.max(minCenter, anchorX));
-
-    if (anchorY - tipH - 14 < 4) {
-      const topPx = Math.max(4, Math.min(rect.height - tipH - 4, anchorY + 16));
-      setTooltipPos({ left: leftPx, top: topPx, isBelow: true });
-    } else {
-      const topPx = Math.max(tipH + 6, Math.min(rect.height - 8, anchorY - 12));
-      setTooltipPos({ left: leftPx, top: topPx, isBelow: false });
-    }
+    const pos = computeChartTooltipPosition({
+      anchorX: (activePoint.x / W) * rect.width,
+      anchorY: (activePoint.y / H) * rect.height,
+      containerWidth: rect.width,
+      containerHeight: rect.height,
+      tooltipWidth: tooltipRef.current.offsetWidth || 180,
+      tooltipHeight: tooltipRef.current.offsetHeight || 72,
+    });
+    setTooltipPos(pos);
   }, [activePoint]);
 
   if (total === 0) {
+    const hasBodyweightSetsOnly = hasAnyWorkouts && metric === 'volume' && parts.some((p) => p.sets > 0);
+    const emptyTitle = !hasAnyWorkouts
+      ? 'まだトレーニング記録がありません'
+      : hasBodyweightSetsOnly
+      ? '選択期間のボリューム記録がありません'
+      : '選択期間のトレーニングデータがありません';
+    const emptySub = !hasAnyWorkouts
+      ? '「記録」タブからトレーニングを登録すると、部位バランスが表示されます。'
+      : hasBodyweightSetsOnly
+      ? '自重（0kg）の記録のみの場合は、表示数値を「セット数」に切り替えて確認できます。'
+      : '期間を「直近30日」や「全期間」に切り替えるか、新しい記録を追加してください。';
     return (
       <div className="chart-empty">
         <div className="chart-empty-icon" aria-hidden="true">
           <EmptyRadarIcon />
         </div>
-        <p className="chart-empty-title">選択期間のトレーニングデータがありません</p>
-        <p className="chart-empty-sub">期間を「直近30日」や「全期間」に切り替えるか、新しい記録を追加してください。</p>
+        <p className="chart-empty-title">{emptyTitle}</p>
+        <p className="chart-empty-sub">{emptySub}</p>
       </div>
     );
   }
@@ -92,7 +124,8 @@ export function RadarChart({ parts, metric }: RadarChartProps) {
       className="svg-chart-wrap radar-wrap"
       onClick={(ev) => {
         if (!(ev.target instanceof Element) || !ev.target.closest('.radar-dot-group')) {
-          setActiveIdx(null);
+          setSelectedIdx(null);
+          setHoveredIdx(null);
         }
       }}
     >
@@ -156,34 +189,61 @@ export function RadarChart({ parts, metric }: RadarChartProps) {
           strokeLinejoin="round"
         />
 
-        {dataPoints.map((d, idx) => (
-          <g
-            key={d.part.id}
-            className="radar-dot-group"
-            data-part-idx={idx}
-            tabIndex={0}
-            role="button"
-            aria-label={`${d.part.label} ${d.part.sets}セット`}
-            onMouseEnter={() => setActiveIdx(idx)}
-            onFocus={() => setActiveIdx(idx)}
-            onMouseLeave={() => setActiveIdx(null)}
-            onBlur={() => setActiveIdx(null)}
-            onClick={(ev) => {
-              ev.stopPropagation();
-              setActiveIdx(idx);
-            }}
-          >
-            <circle cx={d.x.toFixed(1)} cy={d.y.toFixed(1)} r="14" fill="transparent" />
-            <circle
-              cx={d.x.toFixed(1)}
-              cy={d.y.toFixed(1)}
-              r="5"
-              fill={d.part.color}
-              stroke="var(--chart-dot-stroke)"
-              strokeWidth="2"
-            />
-          </g>
-        ))}
+        {dataPoints.map((d, idx) => {
+          const isSelected = selectedIdx === idx;
+          return (
+            <g
+              key={d.part.id}
+              className={`radar-dot-group${isSelected ? ' is-selected' : ''}`}
+              data-part-idx={idx}
+              tabIndex={0}
+              role="button"
+              aria-pressed={isSelected}
+              aria-label={`${d.part.label} ${d.part.sets}セット`}
+              onPointerEnter={(ev) => {
+                if (ev.pointerType === 'mouse') setHoveredIdx(idx);
+              }}
+              onPointerLeave={(ev) => {
+                if (ev.pointerType === 'mouse') setHoveredIdx(null);
+              }}
+              onFocus={(ev) => {
+                if (ev.currentTarget.matches(':focus-visible')) setHoveredIdx(idx);
+              }}
+              onBlur={() => setHoveredIdx(null)}
+              onKeyDown={(ev) => {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                  ev.preventDefault();
+                  setHoveredIdx(null);
+                  setSelectedIdx((prev) => (prev === idx ? null : idx));
+                }
+              }}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setHoveredIdx(null);
+                setSelectedIdx((prev) => (prev === idx ? null : idx));
+              }}
+            >
+              <circle cx={d.x.toFixed(1)} cy={d.y.toFixed(1)} r="20" fill="transparent" />
+              <circle
+                cx={d.x.toFixed(1)}
+                cy={d.y.toFixed(1)}
+                r="10"
+                fill="none"
+                stroke={d.part.color}
+                strokeWidth="2"
+                className="chart-active-ring"
+              />
+              <circle
+                cx={d.x.toFixed(1)}
+                cy={d.y.toFixed(1)}
+                r="5.5"
+                fill={d.part.color}
+                stroke="var(--chart-dot-stroke)"
+                strokeWidth="2"
+              />
+            </g>
+          );
+        })}
       </svg>
 
       <div

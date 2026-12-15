@@ -288,6 +288,71 @@ export function getExerciseHistoryWithPR(
 }
 
 /**
+ * Computes all workout record IDs belonging to PR sessions across every exercise in a single O(N log N) pass.
+ */
+export function computeAllPRRecordIds(workouts: ReadonlyArray<Workout>): Set<string> {
+  const prIds = new Set<string>();
+  const sorted = sortWorkoutsChronological(workouts);
+  if (sorted.length === 0) return prIds;
+
+  const byExercise = new Map<string, Map<string, Workout[]>>();
+  for (const w of sorted) {
+    const exKey = normalizeExerciseName(w.exerciseName);
+    if (!exKey) continue;
+    let dateMap = byExercise.get(exKey);
+    if (!dateMap) {
+      dateMap = new Map<string, Workout[]>();
+      byExercise.set(exKey, dateMap);
+    }
+    const dateKey = typeof w.date === 'string' ? w.date.trim() : '';
+    let dayList = dateMap.get(dateKey);
+    if (!dayList) {
+      dayList = [];
+      dateMap.set(dateKey, dayList);
+    }
+    dayList.push(w);
+  }
+
+  for (const dateMap of byExercise.values()) {
+    let maxOneRM = 0;
+    let maxVolume = 0;
+    let sessionIndex = 0;
+
+    for (const dayRecords of dateMap.values()) {
+      let sessionOneRM = 0;
+      let sessionVolume = 0;
+      for (const r of dayRecords) {
+        const sets = Math.max(1, Math.round(Number(r.sets) || 1));
+        const oneRM = calculateOneRM(r.weight, r.reps);
+        const volume = calculateVolume(r.weight, r.reps, sets);
+        sessionVolume = Math.round((sessionVolume + volume) * 10) / 10;
+        if (oneRM > sessionOneRM) {
+          sessionOneRM = oneRM;
+        }
+      }
+
+      const isOneRMPR = sessionIndex > 0 && sessionOneRM > maxOneRM && sessionOneRM > 0;
+      const isVolumePR = sessionIndex > 0 && sessionVolume > maxVolume && sessionVolume > 0;
+      if (isOneRMPR || isVolumePR) {
+        for (const r of dayRecords) {
+          prIds.add(r.id);
+        }
+      }
+
+      if (sessionOneRM > maxOneRM) {
+        maxOneRM = sessionOneRM;
+      }
+      if (sessionVolume > maxVolume) {
+        maxVolume = sessionVolume;
+      }
+      sessionIndex += 1;
+    }
+  }
+
+  return prIds;
+}
+
+/**
  * Filters exercise PR history by shared period window while tracking both period highs and all-time PRs.
  */
 export function getExerciseHistoryForPeriod(
@@ -1122,6 +1187,17 @@ export function validateRealtimeSet({
   return { valid: true, weight, reps };
 }
 
+export function formatRealtimeSetValidationError(
+  setIndex: number,
+  check: Extract<RealtimeSetValidationResult, { valid: false }>
+): string {
+  const setNo = setIndex + 1;
+  if (check.field === 'weight') {
+    return `${setNo}セット目の重量は0以上の数値を入力してください（自重は0）。`;
+  }
+  return `${setNo}セット目の回数は1以上の整数を入力してください。`;
+}
+
 /**
  * Builds standard Workout payload records from checked realtime set rows.
  * Merges consecutive identical (weight, reps) sets to keep history/charts clean.
@@ -1140,29 +1216,43 @@ export function buildWorkoutsFromRealtimeSets({
   memo?: string;
 }): BuildWorkoutsFromRealtimeResult {
   if (!date || typeof date !== 'string' || !date.trim()) {
-    return { valid: false, error: '日付を入力してください。' };
+    return { valid: false, field: 'date', error: '日付を入力してください。' };
   }
   const trimmedName = typeof exerciseName === 'string' ? exerciseName.trim() : '';
   if (!trimmedName) {
-    return { valid: false, error: '種目名を入力または選択してください。' };
+    return { valid: false, field: 'exerciseName', error: '種目名を入力または選択してください。' };
   }
 
-  const completedRows = (Array.isArray(sets) ? sets : []).filter((row) => row && row.completed);
-  if (completedRows.length === 0) {
+  const rows = Array.isArray(sets) ? sets : [];
+  const completedEntries: Array<{ row: RealtimeSetRow; index: number }> = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i] && rows[i].completed) {
+      completedEntries.push({ row: rows[i], index: i });
+    }
+  }
+  if (completedEntries.length === 0) {
+    const firstUnfinishedIdx = rows.findIndex((row) => row && !row.completed);
     return {
       valid: false,
+      field: 'completed',
+      setIndex: firstUnfinishedIdx >= 0 ? firstUnfinishedIdx : 0,
       error: '完了チェック済みのセットがありません。1セット以上チェックしてから完了してください。',
     };
   }
 
   const validatedSets: PreviousSessionSet[] = [];
-  for (let i = 0; i < completedRows.length; i += 1) {
+  for (const entry of completedEntries) {
     const check = validateRealtimeSet({
-      weightRaw: completedRows[i].weight,
-      repsRaw: completedRows[i].reps,
+      weightRaw: entry.row.weight,
+      repsRaw: entry.row.reps,
     });
     if (!check.valid) {
-      return { valid: false, error: check.error };
+      return {
+        valid: false,
+        field: check.field,
+        setIndex: entry.index,
+        error: formatRealtimeSetValidationError(entry.index, check),
+      };
     }
     validatedSets.push({ weight: check.weight, reps: check.reps });
   }
@@ -1211,8 +1301,29 @@ export function buildWorkoutsFromRealtimeSets({
   };
 }
 
+export function isManualRealtimeSetInput(row: RealtimeSetRow | null | undefined): boolean {
+  if (!row) return false;
+  return !row.isAutoPrefilled && Boolean(String(row.weight ?? '').trim() || String(row.reps ?? '').trim());
+}
+
+export function getManualUnfinishedSetIndices(sets: ReadonlyArray<RealtimeSetRow>): number[] {
+  if (!Array.isArray(sets)) return [];
+  const indices: number[] = [];
+  for (let i = 0; i < sets.length; i += 1) {
+    const row = sets[i];
+    if (row && !row.completed && isManualRealtimeSetInput(row)) {
+      indices.push(i);
+    }
+  }
+  return indices;
+}
+
+export function hasUnsavedWorkoutInput(sets: ReadonlyArray<RealtimeSetRow>, memo: string): boolean {
+  return Boolean(memo.trim()) || sets.some((row) => row.completed || isManualRealtimeSetInput(row));
+}
+
 /**
- * Copies only weight or reps from a previous session into realtime set rows without touching the other field.
+ * Copies only weight or reps into unfinished rows at matching set indices.
  */
 export function applyPreviousSessionField(
   sets: ReadonlyArray<RealtimeSetRow>,
@@ -1231,6 +1342,7 @@ export function applyPreviousSessionField(
   );
 
   for (let i = 0; i < prevSession.sets.length; i += 1) {
+    if (next[i].completed) continue;
     const val = prevSession.sets[i][field];
     if (val !== undefined && val !== null && String(val).trim() !== '') {
       next[i][field] = String(val);
@@ -1324,11 +1436,11 @@ export function getNextSetInitialValues(
 export function inheritFromPreviousSet(
   sets: ReadonlyArray<RealtimeSetRow>,
   targetIdx: number,
-  { onlyIfEmpty = false }: { onlyIfEmpty?: boolean } = {}
+  { onlyIfEmpty = false, markAutoPrefilled = false }: { onlyIfEmpty?: boolean; markAutoPrefilled?: boolean } = {}
 ): RealtimeSetRow[] {
   if (!Array.isArray(sets)) return [];
   const next = sets.map((s) => ({ ...s }));
-  if (targetIdx < 1 || targetIdx >= next.length) return next;
+  if (targetIdx < 1 || targetIdx >= next.length || next[targetIdx].completed) return next;
 
   const prev = next[targetIdx - 1];
   const curr = next[targetIdx];
@@ -1336,12 +1448,19 @@ export function inheritFromPreviousSet(
   const prevReps = prev && prev.reps !== undefined && prev.reps !== null ? String(prev.reps).trim() : '';
   const currWeight = curr && curr.weight !== undefined && curr.weight !== null ? String(curr.weight).trim() : '';
   const currReps = curr && curr.reps !== undefined && curr.reps !== null ? String(curr.reps).trim() : '';
+  const wasCompletelyEmpty = currWeight === '' && currReps === '';
+  let changed = false;
 
   if (prevWeight !== '' && (!onlyIfEmpty || currWeight === '')) {
     curr.weight = prevWeight;
+    changed = true;
   }
   if (prevReps !== '' && (!onlyIfEmpty || currReps === '')) {
     curr.reps = prevReps;
+    changed = true;
+  }
+  if (markAutoPrefilled && wasCompletelyEmpty && changed) {
+    curr.isAutoPrefilled = true;
   }
   return next;
 }

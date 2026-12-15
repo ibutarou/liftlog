@@ -64,7 +64,7 @@ export function HistoryCalendar({
           </button>
         </div>
         <button type="button" id="calTodayBtn" className="btn-secondary-sm" onClick={onToday}>
-          今月
+          今日
         </button>
       </div>
 

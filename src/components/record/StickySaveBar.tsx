@@ -28,7 +28,7 @@ export function StickySaveBar({
       aria-hidden={inert ? true : undefined}
       {...(inert ? { inert: true as unknown as boolean } : {})}
     >
-      <p id="realtimeError" className="form-error rt-sticky-error" hidden={!realtimeError}>
+      <p id="realtimeError" className="form-error rt-sticky-error" role="alert" hidden={!realtimeError}>
         {realtimeError}
       </p>
       <div className="rt-sticky-save-inner">

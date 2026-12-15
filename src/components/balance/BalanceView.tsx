@@ -60,6 +60,7 @@ export function BalanceView({
                   type="button"
                   className={`segment-btn${active ? ' is-active' : ''}`}
                   data-period={opt.value}
+                  aria-pressed={active}
                   onClick={() => onChangeBalancePeriod(opt.value)}
                 >
                   {opt.label}
@@ -107,6 +108,7 @@ export function BalanceView({
                   type="button"
                   className={`segment-btn${balanceChartType === 'radar' ? ' is-active' : ''}`}
                   data-balance-chart="radar"
+                  aria-pressed={balanceChartType === 'radar'}
                   onClick={() => onChangeBalanceChartType('radar')}
                 >
                   レーダー
@@ -115,6 +117,7 @@ export function BalanceView({
                   type="button"
                   className={`segment-btn${balanceChartType === 'bar' ? ' is-active' : ''}`}
                   data-balance-chart="bar"
+                  aria-pressed={balanceChartType === 'bar'}
                   onClick={() => onChangeBalanceChartType('bar')}
                 >
                   棒グラフ
@@ -125,6 +128,7 @@ export function BalanceView({
                   type="button"
                   className={`segment-btn${balanceMetric === 'sets' ? ' is-active' : ''}`}
                   data-balance-metric="sets"
+                  aria-pressed={balanceMetric === 'sets'}
                   onClick={() => onChangeBalanceMetric('sets')}
                 >
                   セット数
@@ -133,6 +137,7 @@ export function BalanceView({
                   type="button"
                   className={`segment-btn${balanceMetric === 'volume' ? ' is-active' : ''}`}
                   data-balance-metric="volume"
+                  aria-pressed={balanceMetric === 'volume'}
                   onClick={() => onChangeBalanceMetric('volume')}
                 >
                   ボリューム割合
@@ -142,9 +147,9 @@ export function BalanceView({
           </div>
           <div id="balanceChartContainer" className="chart-container">
             {balanceChartType === 'radar' ? (
-              <RadarChart parts={stats.parts} metric={balanceMetric} />
+              <RadarChart parts={stats.parts} metric={balanceMetric} hasAnyWorkouts={workouts.length > 0} />
             ) : (
-              <BarChart parts={stats.parts} metric={balanceMetric} />
+              <BarChart parts={stats.parts} metric={balanceMetric} hasAnyWorkouts={workouts.length > 0} />
             )}
           </div>
         </div>

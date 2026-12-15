@@ -61,6 +61,7 @@ export function AppHeader({
               type="button"
               className={`nav-tab${activeTab === item.id ? ' is-active' : ''}`}
               data-tab={item.id}
+              aria-current={activeTab === item.id ? 'page' : undefined}
               onClick={() => onSelectTab(item.id)}
             >
               {item.label}

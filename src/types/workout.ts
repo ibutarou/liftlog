@@ -63,7 +63,13 @@ export interface RealtimeSetRow {
   isAutoPrefilled?: boolean;
 }
 
+export interface RealtimeFieldError {
+  setIndex: number;
+  field: 'weight' | 'reps' | 'completed';
+}
+
 export interface RealtimeDraft {
+  date?: string;
   bodyPart: BodyPartId;
   exerciseName: string;
   memo: string;
@@ -85,6 +91,11 @@ export interface StorageErrorInfo {
   message: string;
   timestamp: number;
 }
+
+export type WorkoutSaveResult =
+  | { status: 'saved' }
+  | { status: 'partial'; message: string }
+  | { status: 'failed'; message: string };
 
 export interface MigrationResult {
   migrated: boolean;
@@ -325,7 +336,12 @@ export type BuildWorkoutsFromRealtimeResult =
       totalVolume: number;
       bestOneRM: number;
     }
-  | { valid: false; error: string };
+  | {
+      valid: false;
+      error: string;
+      field?: 'date' | 'exerciseName' | 'weight' | 'reps' | 'completed';
+      setIndex?: number;
+    };
 
 export type ParseWorkoutsResult =
   | {
@@ -349,6 +365,7 @@ export type ParseWorkoutsResult =
     };
 
 export interface ApplyImportedWorkoutsResult {
+  save: WorkoutSaveResult;
   workouts: Workout[];
   mode: ImportMode;
   addedCount: number;

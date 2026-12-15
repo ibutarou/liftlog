@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlateDiscIcon } from '@/components/icons/UiIcons';
+import { useModalBehavior } from '@/hooks/useModalBehavior';
 import { PLATE_CONFIG } from '@/lib/constants';
 import {
   calculatePlateBreakdown,
@@ -59,56 +60,17 @@ export function PlateCalculatorModal({
   useEffect(() => {
     if (!isOpen) return;
     setWeightInput(initialWeight);
-    if (overlayRef.current) overlayRef.current.scrollTop = 0;
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [initialWeight, isOpen]);
 
-    const handleEscape = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        onClose();
-      }
-    };
-
-    const handleScrollBlock = (ev: Event) => {
-      const dialog = dialogRef.current;
-      const scrollEl = scrollRef.current;
-      if (!dialog || !(ev.target instanceof Node) || !dialog.contains(ev.target)) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (ev.target instanceof HTMLElement) {
-        const sleeve = ev.target.closest('.plate-barbell-sleeve');
-        if (sleeve && sleeve.scrollWidth > sleeve.clientWidth + 1) {
-          return;
-        }
-      }
-      if (!scrollEl || scrollEl.scrollHeight <= scrollEl.clientHeight + 1) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (ev.type === 'wheel' && ev instanceof WheelEvent) {
-        const atTop = scrollEl.scrollTop <= 0 && ev.deltaY < 0;
-        const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1 && ev.deltaY > 0;
-        if (atTop || atBottom) {
-          if (ev.cancelable) ev.preventDefault();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('wheel', handleScrollBlock, { passive: false });
-    window.addEventListener('touchmove', handleScrollBlock, { passive: false });
-
-    requestAnimationFrame(() => {
-      closeBtnRef.current?.focus({ preventScroll: true });
-    });
-
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('wheel', handleScrollBlock);
-      window.removeEventListener('touchmove', handleScrollBlock);
-    };
-  }, [initialWeight, isOpen, onClose]);
+  useModalBehavior({
+    isOpen,
+    overlayRef,
+    dialogRef,
+    scrollContainerRef: scrollRef,
+    initialFocusRef: closeBtnRef,
+    allowHorizontalScrollSelector: '.plate-barbell-sleeve',
+    onEscape: onClose,
+  });
 
   const trimmedInput = weightInput.trim();
   const isInputEmpty = trimmedInput === '';

@@ -19,6 +19,7 @@ import {
   calculateBodyPartStats,
   calculateOneRM,
   calculateVolume,
+  computeAllPRRecordIds,
   computeSwipeDragState,
   computeTimerRemainingMs,
   computeTutorialPopoverPosition,
@@ -28,15 +29,19 @@ import {
   evaluateSwipeNavigation,
   filterWorkoutsByPeriod,
   formatLocalDate,
+  formatRealtimeSetValidationError,
   formatSliderWeight,
   formatTimerSeconds,
   formatWeightDisplay,
   generateBalanceAdvice,
   getExerciseHistoryForPeriod,
+  getManualUnfinishedSetIndices,
+  hasUnsavedWorkoutInput,
   getExerciseHistoryWithPR,
   getNextSetInitialValues,
   getPreviousRecord,
   getPreviousSessionSets,
+  getUniqueExercises,
   inheritFromPreviousSet,
   normalizeForSearch,
   parseLocalDate,
@@ -48,6 +53,7 @@ import {
 } from '@/lib/calculations';
 import {
   buildGrowthXAxisLabels,
+  computeChartTooltipPosition,
   computeGrowthChartLayout,
   computeGrowthYAxisScale,
 } from '@/lib/chartHelpers';
@@ -626,6 +632,126 @@ describe('calculations and chart helpers', () => {
     expect(plusWhileIdle.remainingMs).toBe(105000);
   });
 
+  it('leaves unused blank or automatically filled sets without a prompt', () => {
+    expect(hasUnsavedWorkoutInput([
+      { weight: '', reps: '', completed: false },
+      { weight: '65', reps: '8', completed: false, isAutoPrefilled: true },
+    ], '  ')).toBe(false);
+  });
+
+  it('protects completed sets, partial manual input, bodyweight and notes on exit', () => {
+    const row = { weight: '', reps: '', completed: false };
+    expect(hasUnsavedWorkoutInput([{ ...row, weight: '0' }], '')).toBe(true);
+    expect(hasUnsavedWorkoutInput([{ ...row, reps: '1' }], '')).toBe(true);
+    expect(hasUnsavedWorkoutInput([{ ...row, completed: true, isAutoPrefilled: true }], '')).toBe(true);
+    expect(hasUnsavedWorkoutInput([row], 'フォーム確認')).toBe(true);
+  });
+
+  it('getManualUnfinishedSetIndices detects only manually entered unfinished sets and respects auto-inherited empty rows', () => {
+    const rows = [
+      { weight: '60', reps: '10', completed: true, isAutoPrefilled: false },
+      { weight: '60', reps: '10', completed: false, isAutoPrefilled: true },
+      { weight: '', reps: '', completed: false },
+      { weight: '0', reps: '', completed: false },
+      { weight: '', reps: '8', completed: false, isAutoPrefilled: false },
+      { weight: '70', reps: '6', completed: false },
+    ];
+    expect(getManualUnfinishedSetIndices(rows)).toEqual([3, 4, 5]);
+
+    // Auto-inheriting into a completely empty next row marks it as auto-prefilled so it is excluded from C-02 prompt
+    const afterComplete = inheritFromPreviousSet(
+      [
+        { weight: '60', reps: '10', completed: true, isAutoPrefilled: false },
+        { weight: '', reps: '', completed: false },
+        { weight: '65', reps: '', completed: false },
+      ],
+      1,
+      { onlyIfEmpty: true, markAutoPrefilled: true }
+    );
+    expect(afterComplete[1]).toEqual({ weight: '60', reps: '10', completed: false, isAutoPrefilled: true });
+    expect(getManualUnfinishedSetIndices(afterComplete)).toEqual([2]);
+
+    // Filling only the missing reps on a row with manual weight keeps it treated as manual input
+    const partialInherit = inheritFromPreviousSet(
+      [
+        { weight: '60', reps: '10', completed: true, isAutoPrefilled: false },
+        { weight: '65', reps: '', completed: false },
+      ],
+      1,
+      { onlyIfEmpty: true, markAutoPrefilled: true }
+    );
+    expect(partialInherit[1]).toEqual({ weight: '65', reps: '10', completed: false });
+    expect(getManualUnfinishedSetIndices(partialInherit)).toEqual([1]);
+  });
+
+  it('buildWorkoutsFromRealtimeSets identifies exact original setIndex and field for validation errors', () => {
+    const noDate = buildWorkoutsFromRealtimeSets({
+      date: '',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [{ weight: '60', reps: '10', completed: true }],
+    });
+    expect(noDate).toMatchObject({ valid: false, field: 'date' });
+
+    const noName = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: '  ',
+      sets: [{ weight: '60', reps: '10', completed: true }],
+    });
+    expect(noName).toMatchObject({ valid: false, field: 'exerciseName' });
+
+    const noCompleted = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [{ weight: '60', reps: '10', completed: false }],
+    });
+    expect(noCompleted).toMatchObject({ valid: false, field: 'completed', setIndex: 0 });
+
+    const badWeightAtSet4 = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [
+        { weight: '60', reps: '10', completed: true },
+        { weight: '', reps: '', completed: false },
+        { weight: '65', reps: '8', completed: true },
+        { weight: '', reps: '8', completed: true },
+      ],
+    });
+    expect(badWeightAtSet4).toMatchObject({
+      valid: false,
+      field: 'weight',
+      setIndex: 3,
+      error: expect.stringContaining('4セット目の重量'),
+    });
+
+    const badRepsAtSet3 = buildWorkoutsFromRealtimeSets({
+      date: '2026-12-16',
+      bodyPart: 'chest',
+      exerciseName: 'ベンチプレス',
+      sets: [
+        { weight: '60', reps: '10', completed: true },
+        { weight: '60', reps: '10', completed: false },
+        { weight: '65', reps: '0', completed: true },
+      ],
+    });
+    expect(badRepsAtSet3).toMatchObject({
+      valid: false,
+      field: 'reps',
+      setIndex: 2,
+      error: expect.stringContaining('3セット目の回数'),
+    });
+
+    const formatted = formatRealtimeSetValidationError(1, {
+      valid: false,
+      field: 'reps',
+      error: 'dummy',
+    });
+    expect(formatted).toContain('2セット目の回数');
+  });
+
   it('applyPreviousSessionField copies weight and reps independently and expands set count when needed', () => {
     const prevSession = {
       date: '2026-11-29',
@@ -650,15 +776,40 @@ describe('calculations and chart helpers', () => {
     ]);
 
     const withCustomWeights = [
-      { weight: '62.5', reps: '', completed: true },
+      { weight: '62.5', reps: '9', completed: true },
       { weight: '67.5', reps: '', completed: false },
     ];
     const repsCopied = applyPreviousSessionField(withCustomWeights, prevSession, 'reps');
     expect(repsCopied).toEqual([
-      { weight: '62.5', reps: '10', completed: true },
+      { weight: '62.5', reps: '9', completed: true },
       { weight: '67.5', reps: '8', completed: false },
       { weight: '', reps: '6', completed: false },
     ]);
+  });
+
+  it('keeps completed sets intact and copies 0kg into the matching unfinished row', () => {
+    const rows = [
+      { weight: '65', reps: '8', completed: true },
+      { weight: '5', reps: '6', completed: false },
+    ];
+    const previous = {
+      date: '2026-11-29', bodyPart: 'chest' as const,
+      sets: [{ weight: 60, reps: 10 }, { weight: 0, reps: 12 }],
+    };
+    const weights = applyPreviousSessionField(rows, previous, 'weight');
+    expect(applyPreviousSessionField(weights, previous, 'reps')).toEqual([
+      { weight: '65', reps: '8', completed: true },
+      { weight: '0', reps: '12', completed: false },
+    ]);
+  });
+
+  it('allows copying from the preceding set only after undoing completion', () => {
+    const first = { weight: '60', reps: '10', completed: true };
+    const second = { weight: '0', reps: '8', completed: true };
+    const result = inheritFromPreviousSet([first, second], 1);
+    expect(result[1]).toEqual({ weight: '0', reps: '8', completed: true });
+    expect(inheritFromPreviousSet([first, { ...second, completed: false }], 1)[1])
+      .toEqual({ weight: '60', reps: '10', completed: false });
   });
 
   it('inheritFromPreviousSet carries over weight & reps into Set 2+ safely', () => {
@@ -946,5 +1097,96 @@ describe('calculations and chart helpers', () => {
     expect(normalizeForSearch('懸垂（チンニング）').includes(normalizeForSearch('ちんにんぐ'))).toBe(true);
     expect(normalizeForSearch('  ＢＥＮＣＨ  ')).toBe('bench');
     expect(normalizeForSearch(null)).toBe('');
+  });
+
+  it('computeChartTooltipPosition clamps tooltips within container edges and flips below near top', () => {
+    // Left edge clamp
+    const leftEdge = computeChartTooltipPosition({
+      anchorX: 12,
+      anchorY: 160,
+      containerWidth: 340,
+      containerHeight: 268,
+      tooltipWidth: 200,
+      tooltipHeight: 80,
+    });
+    expect(leftEdge.left).toBe(108);
+    expect(leftEdge.isBelow).toBe(false);
+
+    // Right edge clamp
+    const rightEdge = computeChartTooltipPosition({
+      anchorX: 332,
+      anchorY: 160,
+      containerWidth: 340,
+      containerHeight: 268,
+      tooltipWidth: 200,
+      tooltipHeight: 80,
+    });
+    expect(rightEdge.left).toBe(232);
+    expect(rightEdge.isBelow).toBe(false);
+
+    // Top edge flips below anchor
+    const topEdge = computeChartTooltipPosition({
+      anchorX: 170,
+      anchorY: 30,
+      containerWidth: 340,
+      containerHeight: 268,
+      tooltipWidth: 180,
+      tooltipHeight: 80,
+    });
+    expect(topEdge.isBelow).toBe(true);
+    expect(topEdge.top).toBeGreaterThanOrEqual(30);
+    expect(topEdge.top + 80).toBeLessThanOrEqual(268);
+
+    // Narrow container keeps tooltip centered safely
+    const narrow = computeChartTooltipPosition({
+      anchorX: 40,
+      anchorY: 140,
+      containerWidth: 180,
+      containerHeight: 220,
+      tooltipWidth: 240,
+      tooltipHeight: 70,
+    });
+    expect(narrow.left).toBe(90);
+  });
+
+  it('computeAllPRRecordIds matches legacy per-exercise PR scan across multi-weight, normalized names, and bodyweight records', () => {
+    const workouts: Workout[] = [
+      // Bench press progression with same-day multi-weight & whitespace variation
+      { id: 'b1', date: '2026-10-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 3, memo: '', createdAt: 1 },
+      { id: 'b2', date: '2026-10-08', bodyPart: 'chest', exerciseName: ' ベンチプレス ', weight: 65, reps: 8, sets: 2, memo: '', createdAt: 2 },
+      { id: 'b3', date: '2026-10-08', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 2, memo: '', createdAt: 3 },
+      { id: 'b4', date: '2026-10-15', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 8, sets: 3, memo: '', createdAt: 4 },
+      { id: 'b5', date: '2026-10-22', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 70, reps: 8, sets: 3, memo: '', createdAt: 5 },
+      // Squat with single record (first record should not be PR)
+      { id: 's1', date: '2026-10-02', bodyPart: 'legs', exerciseName: 'スクワット', weight: 80, reps: 8, sets: 3, memo: '', createdAt: 6 },
+      // Bodyweight 0kg progression (1RM and volume remain 0 -> never PR)
+      { id: 'bw1', date: '2026-10-03', bodyPart: 'chest', exerciseName: '腕立て伏せ', weight: 0, reps: 15, sets: 3, memo: '', createdAt: 7 },
+      { id: 'bw2', date: '2026-10-10', bodyPart: 'chest', exerciseName: '腕立て伏せ', weight: 0, reps: 20, sets: 3, memo: '', createdAt: 8 },
+      // Mixed bodyweight -> weighted on same exercise
+      { id: 'm1', date: '2026-10-04', bodyPart: 'back', exerciseName: '懸垂', weight: 0, reps: 10, sets: 3, memo: '', createdAt: 9 },
+      { id: 'm2', date: '2026-10-11', bodyPart: 'back', exerciseName: '懸垂', weight: 10, reps: 8, sets: 3, memo: '', createdAt: 10 },
+    ];
+
+    const legacyIds = new Set<string>();
+    for (const ex of getUniqueExercises(workouts)) {
+      const h = getExerciseHistoryWithPR(workouts, ex.name);
+      for (const entry of h.entries) {
+        if (entry.isOneRMPR || entry.isVolumePR) {
+          const entryIds = entry.recordIds.length > 0 ? entry.recordIds : [entry.id];
+          entryIds.forEach((id) => legacyIds.add(id));
+        }
+      }
+    }
+
+    const fastIds = computeAllPRRecordIds(workouts);
+    expect([...fastIds].sort()).toEqual([...legacyIds].sort());
+    expect(fastIds.has('b2')).toBe(true);
+    expect(fastIds.has('b3')).toBe(true);
+    expect(fastIds.has('b5')).toBe(true);
+    expect(fastIds.has('b1')).toBe(false);
+    expect(fastIds.has('b4')).toBe(false);
+    expect(fastIds.has('s1')).toBe(false);
+    expect(fastIds.has('bw1')).toBe(false);
+    expect(fastIds.has('bw2')).toBe(false);
   });
 });

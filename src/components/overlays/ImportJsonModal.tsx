@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useModalBehavior } from '@/hooks/useModalBehavior';
 import type { ImportMode, ParseWorkoutsResult } from '@/types/workout';
 
 interface ImportJsonModalProps {
@@ -27,48 +28,15 @@ export function ImportJsonModal({
     if (!isOpen) return;
     setMode('merge');
     setIncludeSettings(true);
-    if (overlayRef.current) overlayRef.current.scrollTop = 0;
+  }, [isOpen]);
 
-    const handleEscape = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        onClose();
-      }
-    };
-
-    const handleScrollBlock = (ev: Event) => {
-      const dialog = dialogRef.current;
-      if (!dialog || !(ev.target instanceof Node) || !dialog.contains(ev.target)) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (dialog.scrollHeight <= dialog.clientHeight + 1) {
-        if (ev.cancelable) ev.preventDefault();
-        return;
-      }
-      if (ev.type === 'wheel' && ev instanceof WheelEvent) {
-        const atTop = dialog.scrollTop <= 0 && ev.deltaY < 0;
-        const atBottom = dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 1 && ev.deltaY > 0;
-        if (atTop || atBottom) {
-          if (ev.cancelable) ev.preventDefault();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('wheel', handleScrollBlock, { passive: false });
-    window.addEventListener('touchmove', handleScrollBlock, { passive: false });
-
-    requestAnimationFrame(() => {
-      confirmBtnRef.current?.focus({ preventScroll: true });
-    });
-
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('wheel', handleScrollBlock);
-      window.removeEventListener('touchmove', handleScrollBlock);
-    };
-  }, [isOpen, onClose]);
+  useModalBehavior({
+    isOpen,
+    overlayRef,
+    dialogRef,
+    initialFocusRef: confirmBtnRef,
+    onEscape: onClose,
+  });
 
   const parsed = pendingImport?.parsed ?? null;
   const previewReasons = parsed ? parsed.skippedReasons.slice(0, 5) : [];
@@ -81,7 +49,7 @@ export function ImportJsonModal({
     <div
       ref={overlayRef}
       id="importJsonModal"
-      className="modal-overlay"
+      className="modal-overlay is-child-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="importModalTitle"

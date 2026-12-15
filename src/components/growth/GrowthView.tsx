@@ -12,6 +12,8 @@ import { formatNumber, formatShortDate } from '@/lib/chartHelpers';
 import { BODY_PART_MAP, PERIOD_OPTIONS } from '@/lib/constants';
 import type { GrowthMetric, PeriodValue, Workout } from '@/types/workout';
 
+const GROWTH_HISTORY_PAGE_SIZE = 50;
+
 interface GrowthViewProps {
   isActive: boolean;
   viewRef: (el: HTMLElement | null) => void;
@@ -37,6 +39,7 @@ export function GrowthView({
 }: GrowthViewProps) {
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const [isScrollableRight, setIsScrollableRight] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(GROWTH_HISTORY_PAGE_SIZE);
 
   const exercises = useMemo(() => getUniqueExercises(workouts), [workouts]);
 
@@ -64,18 +67,29 @@ export function GrowthView({
   }, []);
 
   useEffect(() => {
+    setVisibleCount(GROWTH_HISTORY_PAGE_SIZE);
+  }, [growthPeriod, resolvedExercise]);
+
+  useEffect(() => {
     const id = requestAnimationFrame(updateScrollFade);
     window.addEventListener('resize', updateScrollFade);
     return () => {
       cancelAnimationFrame(id);
       window.removeEventListener('resize', updateScrollFade);
     };
-  }, [history, isActive, updateScrollFade]);
+  }, [history, isActive, updateScrollFade, visibleCount]);
 
   const isFiltered = growthPeriod !== 'all';
   const periodOption = PERIOD_OPTIONS.find((opt) => String(opt.value) === String(growthPeriod));
   const periodLabel = periodOption ? periodOption.label : '全期間';
   const hasPeriodEntries = history.entries.length > 0;
+  const isPeriodBodyweightOnly = hasPeriodEntries && history.bestOneRM === 0 && history.bestVolume === 0;
+  const isAllTimeBodyweightOnly =
+    exercises.length > 0 && history.allTimeBestOneRM === 0 && history.allTimeBestVolume === 0;
+  const hasBodyweightEntry = useMemo(
+    () => history.entries.some((entry) => entry.oneRM === 0 && entry.volume === 0),
+    [history.entries]
+  );
   const latest = history.latestEntry;
   const latestIsPR = Boolean(latest && (growthMetric === 'oneRM' ? latest.isOneRMPR : latest.isVolumePR));
   const newestFirst = useMemo(() => [...history.entries].reverse(), [history.entries]);
@@ -106,6 +120,7 @@ export function GrowthView({
                     type="button"
                     className={`segment-btn${active ? ' is-active' : ''}`}
                     data-growth-period={opt.value}
+                    aria-pressed={active}
                     onClick={() => onChangeGrowthPeriod(opt.value)}
                   >
                     {opt.label}
@@ -118,6 +133,7 @@ export function GrowthView({
                 type="button"
                 className={`segment-btn${growthMetric === 'oneRM' ? ' is-active' : ''}`}
                 data-growth-metric="oneRM"
+                aria-pressed={growthMetric === 'oneRM'}
                 onClick={() => onChangeGrowthMetric('oneRM')}
               >
                 推定1RM (kg)
@@ -126,6 +142,7 @@ export function GrowthView({
                 type="button"
                 className={`segment-btn${growthMetric === 'volume' ? ' is-active' : ''}`}
                 data-growth-metric="volume"
+                aria-pressed={growthMetric === 'volume'}
                 onClick={() => onChangeGrowthMetric('volume')}
               >
                 総ボリューム (kg)
@@ -168,6 +185,8 @@ export function GrowthView({
                   type="button"
                   className={`chip-btn${active ? ' is-active' : ''}`}
                   data-growth-chip={ex.name}
+                  title={ex.name}
+                  aria-pressed={active}
                   onClick={() => onSelectExercise(ex.name)}
                 >
                   {ex.name}
@@ -182,13 +201,21 @@ export function GrowthView({
             <>
               <div className={`kpi-card${latest?.isOneRMPR ? ' is-highlight' : ''}`}>
                 <div className="kpi-label">自己ベスト推定1RM</div>
-                <div className="kpi-value">{formatNumber(history.bestOneRM)} kg</div>
-                <div className="kpi-sub">達成日: {history.bestOneRMDate || '—'}</div>
+                <div className="kpi-value">
+                  {isPeriodBodyweightOnly ? '—' : `${formatNumber(history.bestOneRM)} kg`}
+                </div>
+                <div className="kpi-sub">
+                  {isPeriodBodyweightOnly ? '自重（0kg）は集計対象外' : `達成日: ${history.bestOneRMDate || '—'}`}
+                </div>
               </div>
               <div className={`kpi-card${latest?.isVolumePR ? ' is-highlight' : ''}`}>
                 <div className="kpi-label">自己ベスト総ボリューム</div>
-                <div className="kpi-value">{formatNumber(history.bestVolume)} kg</div>
-                <div className="kpi-sub">達成日: {history.bestVolumeDate || '—'}</div>
+                <div className="kpi-value">
+                  {isPeriodBodyweightOnly ? '—' : `${formatNumber(history.bestVolume)} kg`}
+                </div>
+                <div className="kpi-sub">
+                  {isPeriodBodyweightOnly ? '自重（0kg）は集計対象外' : `達成日: ${history.bestVolumeDate || '—'}`}
+                </div>
               </div>
               <div className={`kpi-card${latestIsPR ? ' is-highlight' : ''}`}>
                 <div className="kpi-label">最新セッション ({latest ? latest.date : '—'})</div>
@@ -204,16 +231,24 @@ export function GrowthView({
             <>
               <div className={`kpi-card${latest?.isOneRMPR ? ' is-highlight' : ''}`}>
                 <div className="kpi-label">期間内最高 推定1RM（{periodLabel}）</div>
-                <div className="kpi-value">{hasPeriodEntries ? `${formatNumber(history.bestOneRM)} kg` : '—'}</div>
+                <div className="kpi-value">
+                  {!hasPeriodEntries || isPeriodBodyweightOnly ? '—' : `${formatNumber(history.bestOneRM)} kg`}
+                </div>
                 <div className="kpi-sub">
-                  達成日: {history.bestOneRMDate || '—'} ・ 全期間PR: {formatNumber(history.allTimeBestOneRM)}kg
+                  {isAllTimeBodyweightOnly
+                    ? '自重（0kg）は集計対象外'
+                    : `達成日: ${history.bestOneRMDate || '—'} ・ 全期間PR: ${formatNumber(history.allTimeBestOneRM)}kg`}
                 </div>
               </div>
               <div className={`kpi-card${latest?.isVolumePR ? ' is-highlight' : ''}`}>
                 <div className="kpi-label">期間内最高 総ボリューム（{periodLabel}）</div>
-                <div className="kpi-value">{hasPeriodEntries ? `${formatNumber(history.bestVolume)} kg` : '—'}</div>
+                <div className="kpi-value">
+                  {!hasPeriodEntries || isPeriodBodyweightOnly ? '—' : `${formatNumber(history.bestVolume)} kg`}
+                </div>
                 <div className="kpi-sub">
-                  達成日: {history.bestVolumeDate || '—'} ・ 全期間PR: {formatNumber(history.allTimeBestVolume)}kg
+                  {isAllTimeBodyweightOnly
+                    ? '自重（0kg）は集計対象外'
+                    : `達成日: ${history.bestVolumeDate || '—'} ・ 全期間PR: ${formatNumber(history.allTimeBestVolume)}kg`}
                 </div>
               </div>
               <div className={`kpi-card${latestIsPR ? ' is-highlight' : ''}`}>
@@ -249,7 +284,13 @@ export function GrowthView({
             history={history}
             metric={growthMetric}
             isActive={isActive}
-            emptyTitle={exercises.length > 0 && isFiltered ? '選択した期間の記録がありません' : undefined}
+            emptyTitle={
+              exercises.length === 0
+                ? 'まだトレーニング記録がありません'
+                : isFiltered
+                ? '選択した期間の記録がありません'
+                : undefined
+            }
             emptySubtitle={
               exercises.length > 0 && isFiltered
                 ? '期間を「直近30日」や「全期間」に切り替えるか、別の種目を選択してください。'
@@ -259,6 +300,11 @@ export function GrowthView({
           <p className="chart-formula-note">
             推定1RMの計算式（Epley式）：<code>重量 × (1 + 回数 ÷ 30)</code>
             <span className="chart-formula-sub">※同日に複数記録がある場合は最大1RM・合計ボリュームで集計</span>
+            {hasBodyweightEntry ? (
+              <span className="chart-formula-sub">
+                ※自重（0kg）の記録は負荷重量0kgのため推定1RM・総ボリューム対象外です
+              </span>
+            ) : null}
           </p>
         </div>
       </div>
@@ -296,8 +342,9 @@ export function GrowthView({
                   </tr>
                 </thead>
                 <tbody>
-                  {newestFirst.map((entry) => {
+                  {newestFirst.slice(0, visibleCount).map((entry) => {
                     const weightLabel = formatWeightDisplay(entry.weight, formatNumber);
+                    const isBodyweightSession = entry.oneRM === 0 && entry.volume === 0;
                     const multiTitle = entry.setDetails
                       .map((s) => `${formatWeightDisplay(s.weight, formatNumber)}×${s.reps}×${s.sets}`)
                       .join(' / ');
@@ -317,7 +364,7 @@ export function GrowthView({
                           )}
                         </td>
                         <td className="col-num">
-                          <strong>{formatNumber(entry.oneRM)}kg</strong>
+                          <strong>{isBodyweightSession ? '—' : `${formatNumber(entry.oneRM)}kg`}</strong>
                           {entry.isOneRMPR ? (
                             <>
                               {' '}
@@ -328,7 +375,7 @@ export function GrowthView({
                           ) : null}
                         </td>
                         <td className="col-num">
-                          <strong>{formatNumber(entry.volume)}kg</strong>
+                          <strong>{isBodyweightSession ? '—' : `${formatNumber(entry.volume)}kg`}</strong>
                           {entry.isVolumePR ? (
                             <>
                               {' '}
@@ -348,6 +395,15 @@ export function GrowthView({
           </div>
           <div className="history-table-fade" aria-hidden="true" />
         </div>
+        {newestFirst.length > visibleCount ? (
+          <button
+            type="button"
+            className="btn-secondary-sm list-load-more-btn"
+            onClick={() => setVisibleCount((prev) => prev + GROWTH_HISTORY_PAGE_SIZE)}
+          >
+            さらに表示（残り {newestFirst.length - visibleCount} 件）
+          </button>
+        ) : null}
       </div>
     </section>
   );
