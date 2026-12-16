@@ -52,9 +52,83 @@ export function useModalBehavior({
 }: UseModalBehaviorOptions) {
   const wasOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
+  const lastTouchYRef = useRef<number | null>(null);
+  const lastTouchXRef = useRef<number | null>(null);
   const onEscapeRef = useRef(onEscape);
   onEscapeRef.current = onEscape;
+  const isBlockedRef = useRef(isBlocked);
+  isBlockedRef.current = isBlocked;
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    const overlay = overlayRef?.current;
+    if (!overlay) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    let prevHeight = Math.round(vv.height);
+    let scrollRafId: number | null = null;
+
+    const scrollActiveInputIntoView = () => {
+      if (isBlockedRef.current) return;
+      const dialog = dialogRef.current;
+      const active = document.activeElement;
+      if (
+        !dialog ||
+        !(active instanceof HTMLElement) ||
+        !dialog.contains(active) ||
+        !active.matches('input, textarea, select')
+      ) {
+        return;
+      }
+      if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = null;
+        if (active.isConnected) {
+          active.scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior });
+        }
+      });
+    };
+
+    const syncViewport = () => {
+      const height = Math.max(0, Math.round(vv.height));
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      const isKeyboardOpen = window.innerHeight - vv.height > 100;
+
+      overlay.style.setProperty('--modal-viewport-height', `${height}px`);
+      overlay.style.setProperty('--modal-viewport-top', `${top}px`);
+      overlay.classList.toggle('is-keyboard-open', isKeyboardOpen);
+
+      if (height < prevHeight - 60) {
+        scrollActiveInputIntoView();
+      }
+      prevHeight = height;
+    };
+
+    const handleFocusIn = () => {
+      if (overlay.classList.contains('is-keyboard-open')) {
+        scrollActiveInputIntoView();
+      }
+    };
+
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    const dialog = dialogRef.current;
+    dialog?.addEventListener('focusin', handleFocusIn);
+
+    return () => {
+      if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+      dialog?.removeEventListener('focusin', handleFocusIn);
+      overlay.style.removeProperty('--modal-viewport-height');
+      overlay.style.removeProperty('--modal-viewport-top');
+      overlay.classList.remove('is-keyboard-open');
+    };
+  }, [dialogRef, isOpen, overlayRef]);
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
@@ -134,7 +208,13 @@ export function useModalBehavior({
     };
 
     const handleTouchStart = (ev: TouchEvent) => {
-      touchStartYRef.current = ev.touches.length === 1 ? ev.touches[0].clientY : null;
+      if (ev.touches.length === 1) {
+        lastTouchYRef.current = ev.touches[0].clientY;
+        lastTouchXRef.current = ev.touches[0].clientX;
+      } else {
+        lastTouchYRef.current = null;
+        lastTouchXRef.current = null;
+      }
     };
 
     const handleScrollBlock = (ev: Event) => {
@@ -149,7 +229,40 @@ export function useModalBehavior({
           return;
         }
       }
+
       const scrollEl = scrollContainerRef?.current ?? dialog;
+      if (ev.type === 'touchmove' && ev instanceof TouchEvent && ev.touches.length === 1) {
+        const currentY = ev.touches[0].clientY;
+        const currentX = ev.touches[0].clientX;
+        const prevY = lastTouchYRef.current;
+        const prevX = lastTouchXRef.current;
+        lastTouchYRef.current = currentY;
+        lastTouchXRef.current = currentX;
+
+        if (prevY === null || prevX === null) return;
+        const dy = currentY - prevY;
+        const dx = currentX - prevX;
+
+        if (
+          (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) &&
+          Math.abs(dx) > Math.abs(dy)
+        ) {
+          return;
+        }
+
+        if (!scrollEl || scrollEl.scrollHeight <= scrollEl.clientHeight + 1) {
+          if (ev.cancelable) ev.preventDefault();
+          return;
+        }
+        if (dy === 0) return;
+        const atTop = scrollEl.scrollTop <= 0 && dy > 0;
+        const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1 && dy < 0;
+        if (atTop || atBottom) {
+          if (ev.cancelable) ev.preventDefault();
+        }
+        return;
+      }
+
       if (!scrollEl || scrollEl.scrollHeight <= scrollEl.clientHeight + 1) {
         if (ev.cancelable) ev.preventDefault();
         return;
@@ -157,15 +270,6 @@ export function useModalBehavior({
       if (ev.type === 'wheel' && ev instanceof WheelEvent) {
         const atTop = scrollEl.scrollTop <= 0 && ev.deltaY < 0;
         const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1 && ev.deltaY > 0;
-        if (atTop || atBottom) {
-          if (ev.cancelable) ev.preventDefault();
-        }
-      } else if (ev.type === 'touchmove' && ev instanceof TouchEvent && ev.touches.length === 1) {
-        const startY = touchStartYRef.current;
-        if (startY === null) return;
-        const dy = ev.touches[0].clientY - startY;
-        const atTop = scrollEl.scrollTop <= 0 && dy > 0;
-        const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1 && dy < 0;
         if (atTop || atBottom) {
           if (ev.cancelable) ev.preventDefault();
         }
