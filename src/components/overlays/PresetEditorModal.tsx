@@ -31,6 +31,7 @@ export function PresetEditorModal({
   const [newName, setNewName] = useState('');
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -43,7 +44,9 @@ export function PresetEditorModal({
     isOpen,
     overlayRef,
     dialogRef,
+    scrollContainerRef: dialogRef,
     initialFocusRef: inputRef,
+    touchInitialFocusRef: closeRef,
     onEscape: onClose,
   });
 
@@ -102,6 +105,7 @@ export function PresetEditorModal({
           </div>
           <button
             type="button"
+            ref={closeRef}
             id="closePresetModalBtn"
             className="modal-close-btn"
             aria-label="閉じる"
@@ -169,7 +173,7 @@ export function PresetEditorModal({
           <label htmlFor="newPresetInput" className="modal-section-label">
             種目を追加
           </label>
-          <div className="preset-add-row">
+          <div className="preset-add-row" data-modal-focus-row>
             <input
               ref={inputRef}
               id="newPresetInput"

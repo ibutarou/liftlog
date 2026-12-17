@@ -29,6 +29,7 @@ export interface UseModalBehaviorOptions {
   dialogRef: React.RefObject<HTMLElement | null>;
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
   overlayRef?: React.RefObject<HTMLElement | null>;
+  touchInitialFocusRef?: React.RefObject<HTMLElement | null>;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   fallbackReturnFocusRef?: React.RefObject<HTMLElement | null>;
   onEscape?: () => void;
@@ -44,6 +45,7 @@ export function useModalBehavior({
   scrollContainerRef,
   overlayRef,
   initialFocusRef,
+  touchInitialFocusRef,
   fallbackReturnFocusRef,
   onEscape,
   allowHorizontalScrollSelector,
@@ -66,28 +68,41 @@ export function useModalBehavior({
     const vv = window.visualViewport;
     if (!vv) return;
 
+    const dialog = dialogRef.current;
     let prevHeight = Math.round(vv.height);
     let scrollRafId: number | null = null;
+    let settleTimer: number | undefined;
+    let manualScroll = false;
 
-    const scrollActiveInputIntoView = () => {
-      if (isBlockedRef.current) return;
-      const dialog = dialogRef.current;
+    const revealInput = () => {
+      scrollRafId = null;
       const active = document.activeElement;
+      const container = scrollContainerRef?.current ?? dialog;
       if (
-        !dialog ||
-        !(active instanceof HTMLElement) ||
-        !dialog.contains(active) ||
+        manualScroll || isBlockedRef.current || !container ||
+        !(active instanceof HTMLElement) || !container.contains(active) ||
         !active.matches('input, textarea, select')
-      ) {
-        return;
-      }
-      if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
-      scrollRafId = requestAnimationFrame(() => {
-        scrollRafId = null;
-        if (active.isConnected) {
-          active.scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior });
-        }
-      });
+      ) return;
+
+      // Only scroll the dialog. scrollIntoView can also move the page on mobile.
+      const row = active.closest('[data-modal-focus-row]') ?? active;
+      const bounds = container.getBoundingClientRect();
+      const target = row.getBoundingClientRect();
+      const top = bounds.top + container.clientTop;
+      const bottom = top + container.clientHeight;
+      if (target.bottom > bottom) container.scrollTop += target.bottom - bottom + 8;
+      else if (target.top < top) container.scrollTop -= top - target.top + 8;
+    };
+
+    const scheduleReveal = () => {
+      if (manualScroll) return;
+      if (scrollRafId === null) scrollRafId = requestAnimationFrame(revealInput);
+      // Recheck after the keyboard animation and browser focus scrolling settle.
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        syncViewport();
+        if (scrollRafId === null) scrollRafId = requestAnimationFrame(revealInput);
+      }, 200);
     };
 
     const syncViewport = () => {
@@ -99,36 +114,47 @@ export function useModalBehavior({
       overlay.style.setProperty('--modal-viewport-top', `${top}px`);
       overlay.classList.toggle('is-keyboard-open', isKeyboardOpen);
 
-      if (height < prevHeight - 60) {
-        scrollActiveInputIntoView();
-      }
+      if (height < prevHeight) scheduleReveal();
       prevHeight = height;
     };
 
-    const handleFocusIn = () => {
-      if (overlay.classList.contains('is-keyboard-open')) {
-        scrollActiveInputIntoView();
-      }
+    const handleFocusIn = (event: Event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.matches('input, textarea, select')) return;
+      manualScroll = false;
+      syncViewport();
+      scheduleReveal();
+    };
+
+    const handleManualScroll = () => {
+      manualScroll = true;
+      window.clearTimeout(settleTimer);
     };
 
     syncViewport();
     vv.addEventListener('resize', syncViewport);
     vv.addEventListener('scroll', syncViewport);
     window.addEventListener('resize', syncViewport);
-    const dialog = dialogRef.current;
     dialog?.addEventListener('focusin', handleFocusIn);
+    // Android can hide the keyboard while keeping the input focused.
+    dialog?.addEventListener('click', handleFocusIn);
+    dialog?.addEventListener('touchmove', handleManualScroll, { passive: true });
+    dialog?.addEventListener('wheel', handleManualScroll, { passive: true });
 
     return () => {
       if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
+      window.clearTimeout(settleTimer);
       vv.removeEventListener('resize', syncViewport);
       vv.removeEventListener('scroll', syncViewport);
       window.removeEventListener('resize', syncViewport);
       dialog?.removeEventListener('focusin', handleFocusIn);
+      dialog?.removeEventListener('click', handleFocusIn);
+      dialog?.removeEventListener('touchmove', handleManualScroll);
+      dialog?.removeEventListener('wheel', handleManualScroll);
       overlay.style.removeProperty('--modal-viewport-height');
       overlay.style.removeProperty('--modal-viewport-top');
       overlay.classList.remove('is-keyboard-open');
     };
-  }, [dialogRef, isOpen, overlayRef]);
+  }, [dialogRef, isOpen, overlayRef, scrollContainerRef]);
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
@@ -142,7 +168,9 @@ export function useModalBehavior({
 
       const rafId = requestAnimationFrame(() => {
         const dialog = dialogRef.current;
-        const explicitTarget = initialFocusRef?.current;
+        const explicitTarget = touchInitialFocusRef && window.matchMedia('(pointer: coarse)').matches
+          ? touchInitialFocusRef.current
+          : initialFocusRef?.current;
         if (explicitTarget && explicitTarget.isConnected && !explicitTarget.closest('[hidden]')) {
           explicitTarget.focus({ preventScroll: true });
           return;
@@ -174,7 +202,7 @@ export function useModalBehavior({
       });
       return () => cancelAnimationFrame(rafId);
     }
-  }, [dialogRef, fallbackReturnFocusRef, initialFocusRef, isOpen, overlayRef, restoreFocus, scrollContainerRef]);
+  }, [dialogRef, fallbackReturnFocusRef, initialFocusRef, isOpen, overlayRef, restoreFocus, scrollContainerRef, touchInitialFocusRef]);
 
   useEffect(() => {
     if (!isOpen || isBlocked) return;

@@ -1195,6 +1195,14 @@ body.is-modal-open {
   padding-bottom: 8px;
 }
 
+#presetEditorModal {
+  overflow: hidden;
+}
+
+#presetEditorModal .modal-dialog {
+  min-height: 0;
+}
+
 .modal-overlay.is-child-modal {
   z-index: 1020;
 }
