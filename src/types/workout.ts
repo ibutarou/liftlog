@@ -10,7 +10,7 @@ export type GrowthMetric = 'oneRM' | 'volume';
 
 export type BalanceChartType = 'radar' | 'bar';
 
-export type BalanceMetric = 'sets' | 'volume';
+export type BalanceMetric = 'weeklyAdjusted' | 'sets' | 'volume';
 
 export type ImportMode = 'merge' | 'replace';
 
@@ -204,6 +204,17 @@ export interface BodyPartStatItem {
   sessions: number;
   setsShare: number;
   volumeShare: number;
+  indirectSets: number;
+  adjustedSets: number;
+  weeklyDirectSets: number;
+  weeklyIndirectSets: number;
+  weeklyAdjustedSets: number;
+  trainingDays: number;
+  involvedDays: number;
+  lastDirectDate: string | null;
+  lastInvolvedDate: string | null;
+  daysSinceDirect: number | null;
+  daysSinceInvolved: number | null;
 }
 
 export interface BodyPartStatsResult {
@@ -211,10 +222,19 @@ export interface BodyPartStatsResult {
   totalWorkouts: number;
   totalSets: number;
   totalVolume: number;
+  historyDays: number;
+  averagingDays: number;
+  trainingDays: number;
+  bodyweightSets: number;
+  unclassifiedExercises: number;
+  pushSets: number;
+  pullSets: number;
   parts: BodyPartStatItem[];
 }
 
 export interface BalanceAdviceItem {
+  category?: 'overdue' | 'missing' | 'indirect' | 'lower' | 'movement';
+  parts?: BodyPartId[];
   level: BalanceAdviceLevel;
   title: string;
   message: string;

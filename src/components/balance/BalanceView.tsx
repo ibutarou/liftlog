@@ -1,14 +1,20 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { BalanceDetailModal, type DetailTarget } from './BalanceDetailModal';
 import { BarChart } from '@/components/balance/BarChart';
 import { RadarChart } from '@/components/balance/RadarChart';
-import { calculateBodyPartStats, generateBalanceAdvice } from '@/lib/calculations';
-import { formatNumber } from '@/lib/chartHelpers';
+import { calculateBodyPartStats, formatLocalDate, generateBalanceAdvice } from '@/lib/calculations';
+import { formatNumber, formatWeekly } from '@/lib/chartHelpers';
+import { EmptyBarIcon, EmptyRadarIcon } from '@/components/icons/UiIcons';
+import { buildBalanceChart, METRIC_LABELS } from './balanceChart';
 import { PERIOD_OPTIONS } from '@/lib/constants';
 import type { BalanceChartType, BalanceMetric, PeriodValue, Workout } from '@/types/workout';
 
 interface BalanceViewProps {
+  detailTarget: DetailTarget;
+  onDetail: (target: DetailTarget) => void;
   isActive: boolean;
   viewRef: (el: HTMLElement | null) => void;
   workouts: ReadonlyArray<Workout>;
@@ -20,7 +26,37 @@ interface BalanceViewProps {
   onChangeBalanceMetric: (metric: BalanceMetric) => void;
 }
 
+function useLocalToday() {
+  const [today, setToday] = useState(() => formatLocalDate(new Date()));
+  useEffect(() => {
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(formatLocalDate(now));
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(refresh, midnight.getTime() - now.getTime());
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
+  return today;
+}
+
+function lastRecord(date: string | null, days: number | null) {
+  if (!date) return '記録なし';
+  return `${date.replaceAll('-', '/')}（${days === 0 ? '今日' : days + '日前'}）`;
+}
+
 export function BalanceView({
+  detailTarget,
+  onDetail,
   isActive,
   viewRef,
   workouts,
@@ -31,9 +67,11 @@ export function BalanceView({
   balanceMetric,
   onChangeBalanceMetric,
 }: BalanceViewProps) {
-  const stats = useMemo(() => calculateBodyPartStats(workouts, balancePeriod, new Date()), [balancePeriod, workouts]);
+  const today = useLocalToday();
+  const stats = useMemo(() => calculateBodyPartStats(workouts, balancePeriod, today), [balancePeriod, workouts, today]);
+  const chart = useMemo(() => buildBalanceChart(stats.parts, balanceMetric), [stats, balanceMetric]);
   const adviceList = useMemo(() => generateBalanceAdvice(stats), [stats]);
-  const trainedParts = stats.parts.filter((p) => p.sets > 0).length;
+  const trainedParts = stats.parts.filter((p) => p.adjustedSets > 0).length;
 
   return (
     <section
@@ -49,7 +87,7 @@ export function BalanceView({
             <h1 id="balance-heading" className="card-title">
               部位バランス分析
             </h1>
-            <p className="card-subtitle">期間ごとのセット数・ボリューム割合から部位の偏りを把握します。</p>
+            <p className="card-subtitle">直接鍛えたセットと、補助で使った分を合わせて週平均を比べます。</p>
           </div>
           <div id="periodFilterGroup" className="segmented-control" role="group" aria-label="集計期間を選択">
             {PERIOD_OPTIONS.map((opt) => {
@@ -72,21 +110,24 @@ export function BalanceView({
 
         <div id="balanceSummaryStrip" className="balance-summary-strip">
           <div className="mini-stat">
-            <div className="mini-stat-label">期間内総セット数</div>
+            <div className="mini-stat-label">実施セット数</div>
             <div className="mini-stat-value">{stats.totalSets} セット</div>
           </div>
           <div className="mini-stat">
-            <div className="mini-stat-label">期間内総ボリューム</div>
-            <div className="mini-stat-value">{formatNumber(stats.totalVolume)} kg</div>
+            <div className="mini-stat-label">実施日数</div>
+            <div className="mini-stat-value">{stats.trainingDays} 日</div>
           </div>
           <div className="mini-stat">
-            <div className="mini-stat-label">トレーニング部位数</div>
+            <div className="mini-stat-label">関与部位数</div>
             <div className="mini-stat-value">{trainedParts} / 6 部位</div>
           </div>
         </div>
 
         <div className="advice-section">
-          <h2 className="card-title-sm">バランスアドバイス</h2>
+          <div className="analysis-line">
+            <h2 className="card-title-sm">バランスアドバイス</h2>
+            <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail('overview')}>詳細分析を見る ›</button>
+          </div>
           <div id="balanceAdviceList" className="advice-grid">
             {adviceList.map((item, idx) => (
               <div key={idx} className={`advice-card is-${item.level}`}>
@@ -102,85 +143,124 @@ export function BalanceView({
         <div className="card">
           <div className="card-header-row wrap-gap">
             <h2 className="card-title-sm">部位別チャート</h2>
-            <div className="chart-controls-pair">
-              <div className="segmented-control-sm" role="group" aria-label="グラフ形式">
-                <button
-                  type="button"
-                  className={`segment-btn${balanceChartType === 'radar' ? ' is-active' : ''}`}
-                  data-balance-chart="radar"
-                  aria-pressed={balanceChartType === 'radar'}
-                  onClick={() => onChangeBalanceChartType('radar')}
-                >
-                  レーダー
-                </button>
-                <button
-                  type="button"
-                  className={`segment-btn${balanceChartType === 'bar' ? ' is-active' : ''}`}
-                  data-balance-chart="bar"
-                  aria-pressed={balanceChartType === 'bar'}
-                  onClick={() => onChangeBalanceChartType('bar')}
-                >
-                  棒グラフ
-                </button>
-              </div>
-              <div className="segmented-control-sm" role="group" aria-label="表示数値">
-                <button
-                  type="button"
-                  className={`segment-btn${balanceMetric === 'sets' ? ' is-active' : ''}`}
-                  data-balance-metric="sets"
-                  aria-pressed={balanceMetric === 'sets'}
-                  onClick={() => onChangeBalanceMetric('sets')}
-                >
-                  セット数
-                </button>
-                <button
-                  type="button"
-                  className={`segment-btn${balanceMetric === 'volume' ? ' is-active' : ''}`}
-                  data-balance-metric="volume"
-                  aria-pressed={balanceMetric === 'volume'}
-                  onClick={() => onChangeBalanceMetric('volume')}
-                >
-                  ボリューム割合
-                </button>
-              </div>
+            <div className="segmented-control-sm" role="group" aria-label="グラフ形式">
+              <button
+                type="button"
+                className={`segment-btn${balanceChartType === 'radar' ? ' is-active' : ''}`}
+                data-balance-chart="radar"
+                aria-pressed={balanceChartType === 'radar'}
+                onClick={() => onChangeBalanceChartType('radar')}
+              >
+                レーダー
+              </button>
+              <button
+                type="button"
+                className={`segment-btn${balanceChartType === 'bar' ? ' is-active' : ''}`}
+                data-balance-chart="bar"
+                aria-pressed={balanceChartType === 'bar'}
+                onClick={() => onChangeBalanceChartType('bar')}
+              >
+                棒グラフ
+              </button>
             </div>
           </div>
+          <div className="segmented-control-sm balance-metrics" role="group" aria-label="表示数値">
+            {(Object.keys(METRIC_LABELS) as BalanceMetric[]).map((metric) => (
+              <button
+                key={metric}
+                type="button"
+                className={`segment-btn${balanceMetric === metric ? ' is-active' : ''}`}
+                data-balance-metric={metric}
+                aria-pressed={balanceMetric === metric}
+                onClick={() => onChangeBalanceMetric(metric)}
+              >
+                {METRIC_LABELS[metric]}
+              </button>
+            ))}
+          </div>
+
+          {balanceMetric === 'volume' && (
+            <p className="balance-note">
+              期間内の総重量は {formatNumber(stats.totalVolume)} kg（重量 × 回数 × セット数）です。
+              種目によって扱える重量が異なるため、部位間の比較には週平均換算をご利用ください。
+              {stats.bodyweightSets > 0 && `自重（0kg）の${stats.bodyweightSets}セットは総重量に含まれません。`}
+            </p>
+          )}
           <div id="balanceChartContainer" className="chart-container">
-            {balanceChartType === 'radar' ? (
-              <RadarChart parts={stats.parts} metric={balanceMetric} hasAnyWorkouts={workouts.length > 0} />
+            {chart.empty ? (
+              <div className="chart-empty">
+                <div className="chart-empty-icon" aria-hidden="true">
+                  {balanceChartType === 'radar' ? <EmptyRadarIcon /> : <EmptyBarIcon />}
+                </div>
+                <p className="chart-empty-title">
+                  {stats.totalSets ? 'この期間は自重（0kg）のみです' : 'この期間の記録はありません'}
+                </p>
+                <p className="chart-empty-sub">
+                  {stats.totalSets ? '週平均換算や直接セットで確認できます。' : '期間を切り替えるか、記録を追加してください。'}
+                </p>
+              </div>
+            ) : balanceChartType === 'radar' ? (
+              <RadarChart {...chart} />
             ) : (
-              <BarChart parts={stats.parts} metric={balanceMetric} hasAnyWorkouts={workouts.length > 0} />
+              <BarChart {...chart} />
             )}
           </div>
+          {!chart.empty && balanceMetric === 'weeklyAdjusted' && (
+            <p className="balance-scale">
+              {stats.historyDays < 7 ? '記録開始から7日未満のため1週間として集計' : (
+                <>{stats.historyDays === stats.averagingDays && '初回記録から'}{stats.averagingDays}日間で換算</>
+              )}
+              {' · '}{balanceChartType === 'radar' ? '外周' : '右端'}は {chart.max} set/週
+            </p>
+          )}
+          <details className="balance-help">
+            <summary>換算セット数とは</summary>
+            <p>主に鍛えた部位を1セット、補助で使った部位を0.5セットとして集計します。フォームや運動強度によって実際の負荷は変わります。</p>
+            <p>ベンチプレス4セットなら、胸4・肩2・腕2セット相当です。実施セット数には4セットだけ加算します。</p>
+            <p>週平均は休養日を含む期間の換算セット数を日数で割り、7倍します。初回記録より前の日は除き、最短7日として計算します。小数第1位に丸めるため、内訳の合計と表示値がずれる場合があります。</p>
+          </details>
+          {stats.unclassifiedExercises > 0 && (
+            <p className="balance-note">
+              補助部位を特定できない{stats.unclassifiedExercises}種目は、登録した部位だけに集計しています。
+            </p>
+          )}
         </div>
 
         <div className="card">
-          <div className="card-header-row">
-            <h2 className="card-title-sm">部位別内訳（6部位）</h2>
+          <div className="card-header-row wrap-gap">
+            <h2 className="card-title-sm">部位別内訳</h2>
+            <span className="balance-unit">週平均換算（set/週）</span>
           </div>
           <div id="balanceBreakdownTable" className="breakdown-list">
-            {stats.parts.map((p) => {
-              const isZero = p.sets === 0;
-              return (
-                <div key={p.id} className={`breakdown-row${isZero ? ' is-zero' : ''}`}>
-                  <div className="breakdown-name">
+            {stats.parts.map((p) => (
+              <details key={p.id} className={`breakdown-row${p.adjustedSets === 0 ? ' is-zero' : ''}`}>
+                <summary>
+                  <span className="breakdown-name">
                     <span className="part-dot" style={{ background: p.color }} />
-                    <span>{p.label}</span>
-                  </div>
-                  <div className="breakdown-stats">
-                    <div>
-                      <strong>{p.sets} セット</strong> ({p.setsShare}%)
-                    </div>
-                    <div>
-                      {formatNumber(p.volume)} kg ({p.volumeShare}%)
-                    </div>
-                  </div>
+                    {p.label}
+                  </span>
+                  <span className="breakdown-stats">
+                    <strong>{formatWeekly(p.weeklyAdjustedSets)}</strong>
+                    <span>直接 {formatWeekly(p.weeklyDirectSets)} ＋ 補助 {formatWeekly(p.weeklyIndirectSets)}</span>
+                  </span>
+                </summary>
+                <div className="breakdown-detail">
+                  <div>期間内の換算 {formatNumber(p.adjustedSets)} set（直接 {p.sets} ＋ 補助 {formatNumber(p.indirectSets)}）</div>
+                  <div>直接 {p.trainingDays}日 · 補助を含む {p.involvedDays}日</div>
+                  <div>直接の最終日 {lastRecord(p.lastDirectDate, p.daysSinceDirect)}</div>
+                  <div>補助含む最終日 {lastRecord(p.lastInvolvedDate, p.daysSinceInvolved)}</div>
+                  <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail(p.id)}>{p.label}の詳細を見る ›</button>
                 </div>
-              );
-            })}
+              </details>
+            ))}
           </div>
         </div>
       </div>
+      {typeof document !== 'undefined' && createPortal(
+        <BalanceDetailModal target={detailTarget} onClose={() => onDetail(null)} stats={stats}
+          workouts={workouts} today={today} period={balancePeriod} onPeriod={onChangeBalancePeriod} />,
+        document.body
+      )}
     </section>
   );
 }

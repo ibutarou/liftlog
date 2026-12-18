@@ -1869,13 +1869,13 @@ body.is-modal-open {
 }
 
 .radar-label {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   fill: var(--text);
 }
 
 .radar-sublabel {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   fill: var(--text-muted);
 }
@@ -1902,6 +1902,10 @@ body.is-modal-open {
   word-break: break-word;
   max-width: min(272px, calc(100% - 16px));
   z-index: 10;
+}
+
+.radar-wrap .chart-tooltip {
+  width: max-content;
 }
 
 .chart-tooltip.is-below {
@@ -2054,7 +2058,7 @@ body.is-modal-open {
 
 .advice-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -2099,10 +2103,49 @@ body.is-modal-open {
   gap: 18px;
 }
 
-.chart-controls-pair {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.balance-metrics {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.balance-metrics .segment-btn {
+  flex: 1;
+}
+
+.balance-note,
+.balance-help,
+.balance-unit,
+.balance-scale,
+.breakdown-detail {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.balance-note,
+.balance-help p {
+  margin: 8px 0;
+}
+
+.balance-scale {
+  text-align: center;
+  margin: 4px 0;
+}
+
+.balance-help {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+#view-balance .segment-btn.is-active,
+.balance-help summary {
+  color: var(--primary-soft-text);
+}
+
+.balance-help summary {
+  font-weight: 700;
+  cursor: pointer;
+  padding: 12px 0;
 }
 
 .bar-chart-list {
@@ -2152,12 +2195,42 @@ body.is-modal-open {
 }
 
 .breakdown-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 12px;
   border-radius: 10px;
   background: var(--surface-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdown-row summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  list-style: none;
+}
+
+.breakdown-row summary::-webkit-details-marker {
+  display: none;
+}
+
+.breakdown-row summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border: solid var(--text-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.breakdown-row[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.breakdown-detail {
+  border-top: 1px solid var(--border);
+  padding: 8px 12px 12px;
 }
 
 .breakdown-row.is-zero {
@@ -2180,7 +2253,8 @@ body.is-modal-open {
 }
 
 .breakdown-stats strong {
-  font-size: 14px;
+  display: block;
+  font-size: 16px;
   color: var(--text);
 }
 
@@ -3167,8 +3241,33 @@ body.has-timer-dock .toast-container {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .balance-summary-strip {
+    gap: 6px;
+  }
+
+  .balance-summary-strip .mini-stat {
+    padding: 10px 4px;
+    text-align: center;
+  }
+
+  .balance-summary-strip .mini-stat-label {
+    font-size: 11px;
+  }
+
+  .balance-summary-strip .mini-stat-value {
+    justify-content: center;
+    font-size: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  #view-balance .segment-btn {
+    padding-inline: 4px;
+    font-size: 12px;
+    flex: 1 1 auto;
+  }
+
   .kpi-grid,
-  .balance-summary-strip,
   .quick-summary-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -6039,4 +6138,97 @@ body.has-timer-dock .toast-container {
     font-size: 10px;
   }
 }
+}
+
+/* Balance details */
+.analysis-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.analysis-link {
+  color: var(--primary-soft-text);
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0 6px;
+}
+.analysis-overlay { overflow: hidden; }
+.analysis-dialog {
+  width: min(800px, 100%);
+  height: 100%;
+  max-height: min(100%, 880px);
+  overflow: hidden;
+  gap: 8px;
+  padding-bottom: 0;
+}
+.analysis-dialog button { min-height: 44px; }
+.analysis-dialog .segment-btn {
+  flex: 1;
+  padding: 4px;
+}
+.analysis-dialog button[aria-pressed="true"] {
+  color: var(--primary-soft-text);
+  background: var(--primary-soft);
+}
+.analysis-tabs, .analysis-parts {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 4px;
+}
+.analysis-tabs button, .analysis-parts button {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-radius: 8px;
+}
+.analysis-tabs button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px var(--chart-line);
+}
+.analysis-parts button {
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.analysis-dialog > .analysis-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.analysis-content {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  padding: 6px 3px 24px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.analysis-content h3 { margin: 5px 0 0; font-size: 15px; font-weight: 800; }
+.analysis-content p, .analysis-content small {
+  display: block;
+  margin: 4px 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.analysis-content details, .analysis-content section .analysis-line {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0;
+}
+.analysis-content summary { padding: 11px 0; cursor: pointer; font-weight: 600; }
+.analysis-content summary span { float: right; color: var(--primary-soft-text); }
+.analysis-hero { background: var(--surface-subtle); padding: 14px; border-radius: 14px; }
+.analysis-hero strong { font-size: 21px; display: inline-block; }
+.analysis-bar { background: #0d9488; height: 10px; border-radius: 8px; overflow: hidden; margin: 10px 0; }
+.analysis-bar i { background: var(--primary); display: block; height: 100%; }
+@media (max-width: 600px), (max-height: 520px) {
+  .analysis-overlay { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .analysis-dialog { padding: 8px 12px 0; border-radius: 0; gap: 4px; }
+  .analysis-dialog .segment-btn, .analysis-parts button { font-size: 12px; }
 }

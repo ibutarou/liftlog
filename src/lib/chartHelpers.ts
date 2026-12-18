@@ -4,6 +4,10 @@ export function formatNumber(n: number | string | null | undefined): string {
   return Number(n || 0).toLocaleString('ja-JP', { maximumFractionDigits: 1 });
 }
 
+export function formatWeekly(value: number) {
+  return value > 0 && value < 0.05 ? '<0.1' : value.toFixed(1);
+}
+
 export function formatShortDate(dateStr: string): string {
   if (typeof dateStr !== 'string') return '';
   const parts = dateStr.split('-');
