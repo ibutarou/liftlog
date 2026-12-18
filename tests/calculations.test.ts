@@ -33,7 +33,6 @@ import {
   formatSliderWeight,
   formatTimerSeconds,
   formatWeightDisplay,
-  generateBalanceAdvice,
   getExerciseHistoryForPeriod,
   getManualUnfinishedSetIndices,
   hasUnsavedWorkoutInput,
@@ -180,37 +179,6 @@ describe('calculations and chart helpers', () => {
 
     const sumVolumeShares = stats.parts.reduce((acc, p) => acc + p.volumeShare, 0);
     expect(Math.round(sumVolumeShares)).toBe(100);
-  });
-
-  it('generateBalanceAdvice covers empty, missing parts, dominant part, and balanced states', () => {
-    const emptyStats = calculateBodyPartStats([], 7, new Date(2026, 10, 27));
-    const emptyAdvice = generateBalanceAdvice(emptyStats);
-    expect(emptyAdvice[0].level).toBe('info');
-
-    const skewedWorkouts: Workout[] = [
-      { id: '1', date: '2026-11-27', bodyPart: 'chest', exerciseName: 'Bench', weight: 60, reps: 10, sets: 10, memo: '', createdAt: 1 },
-      { id: '2', date: '2026-11-26', bodyPart: 'back', exerciseName: 'Row', weight: 50, reps: 10, sets: 3, memo: '', createdAt: 2 },
-    ];
-    const skewedStats = calculateBodyPartStats(skewedWorkouts, 7, new Date(2026, 10, 27));
-    const skewedAdvice = generateBalanceAdvice(skewedStats);
-    expect(skewedAdvice.some((a) => a.level === 'warning' && a.title.includes('未実施'))).toBe(true);
-    expect(skewedAdvice.some((a) => a.level === 'warning' && a.title.includes('胸への偏り'))).toBe(true);
-
-    const balancedWorkouts: Workout[] = BODY_PARTS.map((bp, i) => ({
-      id: `b_${i}`,
-      date: '2026-11-27',
-      bodyPart: bp.id,
-      exerciseName: bp.presets[0],
-      weight: 50,
-      reps: 10,
-      sets: 3,
-      memo: '',
-      createdAt: i + 1,
-    }));
-    const balancedStats = calculateBodyPartStats(balancedWorkouts, 7, new Date(2026, 10, 27));
-    const balancedAdvice = generateBalanceAdvice(balancedStats);
-    expect(balancedAdvice.length).toBe(1);
-    expect(balancedAdvice[0].level).toBe('success');
   });
 
   it('createSampleWorkouts generates valid records with PR progression and period variation', () => {

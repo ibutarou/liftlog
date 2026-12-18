@@ -41,8 +41,8 @@ const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   {
     tab: 'balance',
     selector: '#balanceChartContainer',
-    title: '部位の偏りとアドバイスを把握',
-    body: '直近7日〜全期間の6部位バランスをレーダーや棒グラフで可視化し、不足している部位や偏りに対してアドバイスを表示します。',
+    title: '部位ごとの週平均を確認',
+    body: '主に鍛えた部位を1セット、補助で使った部位を0.5セットとして週平均を表示します。グラフで傾向を比べ、部位別内訳で実施日や補助分を確認できます。',
   },
   {
     tab: 'history',

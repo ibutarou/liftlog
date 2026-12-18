@@ -59,9 +59,10 @@ export function MachoMemoApp() {
   const [growthPeriod, setGrowthPeriod] = useState<PeriodValue>('all');
   const [growthMetric, setGrowthMetric] = useState<GrowthMetric>('oneRM');
 
+  const [detailTarget, setDetailTarget] = useState<'overview' | BodyPartId | null>(null);
   const [balancePeriod, setBalancePeriod] = useState<PeriodValue>(14);
   const [balanceChartType, setBalanceChartType] = useState<BalanceChartType>('radar');
-  const [balanceMetric, setBalanceMetric] = useState<BalanceMetric>('sets');
+  const [balanceMetric, setBalanceMetric] = useState<BalanceMetric>('weeklyAdjusted');
 
   const [historyPartFilter, setHistoryPartFilter] = useState<'all' | BodyPartId>('all');
   const [historyQuery, setHistoryQuery] = useState('');
@@ -141,7 +142,7 @@ export function MachoMemoApp() {
   const showSaveBar = activeTab === 'record' && !exerciseChange && (showWorkout || Boolean(editingId));
 
   const isAnyModalOpen =
-    settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
+    detailTarget !== null || settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
   const isBackgroundBlocked = isAnyModalOpen || tutorialOpen;
 
   const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
@@ -540,6 +541,7 @@ export function MachoMemoApp() {
         setGrowthMetric('oneRM');
       } else if (stepIndex === 4) {
         setBalancePeriod(14);
+        setBalanceMetric('weeklyAdjusted');
         setBalanceChartType('radar');
       } else if (stepIndex === 5) {
         const today = new Date();
@@ -710,6 +712,8 @@ export function MachoMemoApp() {
           />
 
           <BalanceView
+            detailTarget={detailTarget}
+            onDetail={setDetailTarget}
             isActive={activeTab === 'balance'}
             viewRef={registerViewRef('balance')}
             workouts={workouts}

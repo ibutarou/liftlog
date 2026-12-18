@@ -1,6 +1,6 @@
 import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
+import { EXERCISE_PROFILES, INDIRECT_SET_FACTOR } from '@/lib/exerciseProfiles';
 import type {
-  BalanceAdviceItem,
   BodyPartId,
   BodyPartStatItem,
   BodyPartStatsResult,
@@ -29,6 +29,8 @@ import type {
   Workout,
   WorkoutWithMetrics,
 } from '@/types/workout';
+
+export { generateBalanceAdvice } from '@/lib/balanceAdvice';
 
 /**
  * Formats a Date object as local YYYY-MM-DD without UTC timezone shift.
@@ -590,151 +592,119 @@ export function filterWorkoutsByPeriod<T extends { date?: unknown }>(
   return list.filter((w) => typeof w.date === 'string' && w.date >= cutoffStr && w.date <= refStr);
 }
 
-/**
- * Computes set counts, volumes, and percentage shares for all 6 body parts.
- */
+const exerciseProfiles = new Map(
+  EXERCISE_PROFILES.flatMap((profile) =>
+    [profile.name, ...profile.aliases].map((name) => [normalizeForSearch(name), profile] as const)
+  )
+);
+
+export function matchExercise(w: Workout) {
+  const profile = exerciseProfiles.get(normalizeForSearch(w.exerciseName));
+  return profile?.primaryPart === w.bodyPart ? profile : undefined;
+}
+
+function createPartAccumulator(part: (typeof BODY_PARTS)[number]) {
+  return {
+    id: part.id,
+    label: part.label,
+    color: part.color,
+    sets: 0,
+    volume: 0,
+    sessions: 0,
+    indirectSets: 0,
+    directDates: new Set<string>(),
+    involvedDates: new Set<string>(),
+    lastDirectDate: null as string | null,
+    lastInvolvedDate: null as string | null,
+  };
+}
+
 export function calculateBodyPartStats(
   workouts: ReadonlyArray<Workout>,
   period?: PeriodValue,
-  referenceDate?: Date | number | string
+  referenceDate: Date | number | string = new Date()
 ): BodyPartStatsResult {
-  const filtered = filterWorkoutsByPeriod(workouts, period, referenceDate);
-
-  const accum = {} as Record<BodyPartId, BodyPartStatItem>;
-  for (const part of BODY_PARTS) {
-    accum[part.id] = {
-      id: part.id,
-      label: part.label,
-      color: part.color,
-      sets: 0,
-      volume: 0,
-      sessions: 0,
-      setsShare: 0,
-      volumeShare: 0,
-    };
-  }
-
+  const today = typeof referenceDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+    ? referenceDate : formatLocalDate(referenceDate);
+  const cutoff = parseLocalDate(today);
+  if (typeof period === 'number') cutoff.setDate(cutoff.getDate() - period + 1);
+  const start = typeof period === 'number' ? formatLocalDate(cutoff) : '';
+  const accum = new Map(BODY_PARTS.map((part) => [part.id, createPartAccumulator(part)]));
+  const trainingDates = new Set<string>();
+  const unclassified = new Set<string>();
+  let firstDate: string | null = null;
+  let totalWorkouts = 0;
   let totalSets = 0;
   let totalVolume = 0;
+  let pushSets = 0;
+  let pullSets = 0;
+  let bodyweightSets = 0;
 
-  for (const w of filtered) {
-    const part = accum[w.bodyPart];
-    if (!part) continue;
-    const sets = Math.max(0, Number(w.sets) || 0);
-    const volume = calculateVolume(w.weight, w.reps, sets);
+  for (const w of workouts) {
+    const part = accum.get(w?.bodyPart);
+    if (!part || !w.date || w.date > today || !(w.sets > 0)) continue;
+    const sets = Number(w.sets);
+    const inPeriod = w.date >= start;
+    if (!firstDate || w.date < firstDate) firstDate = w.date;
+    if (!part.lastDirectDate || w.date > part.lastDirectDate) part.lastDirectDate = w.date;
+    if (!part.lastInvolvedDate || w.date > part.lastInvolvedDate) part.lastInvolvedDate = w.date;
+
+    const matched = matchExercise(w);
+    // Recency includes older records, while counts and distinct days only cover the selected period.
+    for (const id of matched?.secondaryParts ?? []) {
+      const secondary = accum.get(id)!;
+      if (!secondary.lastInvolvedDate || w.date > secondary.lastInvolvedDate) secondary.lastInvolvedDate = w.date;
+      if (inPeriod) {
+        secondary.indirectSets += sets * INDIRECT_SET_FACTOR;
+        secondary.involvedDates.add(w.date);
+      }
+    }
+    if (!inPeriod) continue;
+
+    trainingDates.add(w.date);
+    part.directDates.add(w.date);
+    part.involvedDates.add(w.date);
     part.sets += sets;
-    part.volume = Math.round((part.volume + volume) * 10) / 10;
-    part.sessions += 1;
+    part.sessions++;
+    totalWorkouts++;
     totalSets += sets;
+    const volume = calculateVolume(w.weight, w.reps, sets);
+    part.volume = Math.round((part.volume + volume) * 10) / 10;
     totalVolume = Math.round((totalVolume + volume) * 10) / 10;
+    if (w.weight === 0) bodyweightSets += sets;
+    if (!matched) unclassified.add(w.bodyPart + '/' + normalizeForSearch(w.exerciseName));
+    const pattern = matched?.movementPattern;
+    if (pattern === 'horizontalPush' || pattern === 'verticalPush') pushSets += sets;
+    if (pattern === 'horizontalPull' || pattern === 'verticalPull') pullSets += sets;
   }
 
-  const parts = BODY_PARTS.map((bp) => {
-    const p = accum[bp.id];
+  const historyDays = firstDate ? daysBetween(firstDate, today) + 1 : 0;
+  const averagingDays = Math.max(7, typeof period === 'number' ? Math.min(period, historyDays) : historyDays);
+  const parts: BodyPartStatItem[] = Array.from(accum.values(), ({ directDates, involvedDates, ...part }) => {
+    const adjustedSets = part.sets + part.indirectSets;
     return {
-      ...p,
-      setsShare: totalSets > 0 ? Math.round((p.sets / totalSets) * 1000) / 10 : 0,
-      volumeShare: totalVolume > 0 ? Math.round((p.volume / totalVolume) * 1000) / 10 : 0,
+      ...part,
+      adjustedSets,
+      weeklyDirectSets: part.sets * 7 / averagingDays,
+      weeklyIndirectSets: part.indirectSets * 7 / averagingDays,
+      weeklyAdjustedSets: adjustedSets * 7 / averagingDays,
+      trainingDays: directDates.size,
+      involvedDays: involvedDates.size,
+      daysSinceDirect: part.lastDirectDate ? daysBetween(part.lastDirectDate, today) : null,
+      daysSinceInvolved: part.lastInvolvedDate ? daysBetween(part.lastInvolvedDate, today) : null,
+      setsShare: totalSets > 0 ? Math.round((part.sets / totalSets) * 1000) / 10 : 0,
+      volumeShare: totalVolume > 0 ? Math.round((part.volume / totalVolume) * 1000) / 10 : 0,
     };
   });
 
   return {
-    period,
-    totalWorkouts: filtered.length,
-    totalSets,
-    totalVolume,
-    parts,
+    period, totalWorkouts, totalSets, totalVolume, parts, historyDays, averagingDays,
+    trainingDays: trainingDates.size,
+    bodyweightSets,
+    unclassifiedExercises: unclassified.size,
+    pushSets,
+    pullSets,
   };
-}
-
-/**
- * Generates up to 3 actionable Japanese coaching comments based on body part balance.
- */
-export function generateBalanceAdvice(stats: BodyPartStatsResult | null | undefined): BalanceAdviceItem[] {
-  if (!stats || stats.totalWorkouts === 0 || stats.totalSets === 0) {
-    return [
-      {
-        level: 'info',
-        title: 'まだ記録がありません',
-        message: 'この期間のワークアウトが未登録です。「記録」タブからトレーニングを登録すると部位バランスが表示されます。',
-      },
-    ];
-  }
-
-  const advice: BalanceAdviceItem[] = [];
-  const { parts, totalSets } = stats;
-  const partById = parts.reduce((acc, p) => {
-    acc[p.id] = p;
-    return acc;
-  }, {} as Record<BodyPartId, BodyPartStatItem>);
-
-  const zeroParts = parts.filter((p) => p.sets === 0);
-  if (zeroParts.length > 0) {
-    const names = zeroParts.map((p) => p.label).join('・');
-    advice.push({
-      level: 'warning',
-      title: `未実施の部位があります（${names}）`,
-      message: `選択期間中に「${names}」のセット数が0です。怪我予防と全身の成長のため、週1〜2セットから取り入れてみましょう。`,
-    });
-  }
-
-  const maxSets = Math.max(...parts.map((p) => p.sets));
-  const dominantPart = parts.find((p) => p.sets === maxSets);
-
-  if (dominantPart && dominantPart.setsShare >= 40 && totalSets >= 6) {
-    advice.push({
-      level: 'warning',
-      title: `${dominantPart.label}への偏りが強めです（${dominantPart.setsShare}%）`,
-      message: `総セット数の${dominantPart.setsShare}%が「${dominantPart.label}」に集中しています。疲労の蓄積を防ぐため、他部位の種目もバランス良く配分するのがおすすめです。`,
-    });
-  }
-
-  const lowTrainedParts = parts.filter(
-    (p) => p.sets > 0 && p.setsShare < 8 && maxSets >= p.sets * 3 && totalSets >= 10
-  );
-  if (lowTrainedParts.length > 0) {
-    const names = lowTrainedParts.map((p) => `${p.label}(${p.sets}set)`).join('・');
-    advice.push({
-      level: 'info',
-      title: `セット数が少なめの部位：${names}`,
-      message: `他の部位と比べて「${names}」の刺激量が少なめです。次回1〜2セット追加するとバランスが整います。`,
-    });
-  }
-
-  const pushSets = (partById.chest ? partById.chest.sets : 0) + (partById.shoulders ? partById.shoulders.sets : 0);
-  const pullSets = partById.back ? partById.back.sets : 0;
-  if (pushSets >= 6 && pullSets > 0 && pushSets >= pullSets * 2.2) {
-    advice.push({
-      level: 'info',
-      title: '押す動作（胸・肩）が引く動作（背中）より多めです',
-      message: `胸・肩（計${pushSets}set）に対して背中（${pullSets}set）が少なめです。姿勢維持のため背中の種目も意識して増やしましょう。`,
-    });
-  } else if (pullSets >= 6 && pushSets > 0 && pullSets >= pushSets * 2.2) {
-    advice.push({
-      level: 'info',
-      title: '引く動作（背中）が押す動作（胸・肩）より多めです',
-      message: `背中（${pullSets}set）に対して胸・肩（計${pushSets}set）が少なめです。上半身の前後バランスを意識してみましょう。`,
-    });
-  }
-
-  const legs = partById.legs;
-  if (legs && legs.sets > 0 && legs.setsShare < 12 && totalSets >= 12 && !lowTrainedParts.some((p) => p.id === 'legs')) {
-    advice.push({
-      level: 'info',
-      title: `下半身（脚）の割合がやや控えめです（${legs.setsShare}%）`,
-      message: '下半身は大筋群が多く基礎代謝や総合力に直結します。スクワットやレッグプレスを少しずつ増やすのも効果的です。',
-    });
-  }
-
-  if (advice.length === 0) {
-    advice.push({
-      level: 'success',
-      title: '全身バランス良くトレーニングできています',
-      message: '特定の部位への極端な偏りや未実施部位は見られません。このペースで漸進性過負荷（重量・回数の更新）を続けていきましょう。',
-    });
-  }
-
-  return advice.slice(0, 3);
 }
 
 export function getBodyPartLabel(id: string): string {

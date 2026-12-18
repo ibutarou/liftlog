@@ -1,17 +1,10 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { EmptyRadarIcon } from '@/components/icons/UiIcons';
-import { computeChartTooltipPosition, formatNumber } from '@/lib/chartHelpers';
-import type { BalanceMetric, BodyPartStatItem } from '@/types/workout';
+import { computeChartTooltipPosition, formatNumber, formatWeekly } from '@/lib/chartHelpers';
+import { type BalanceChart } from './balanceChart';
 
-interface RadarChartProps {
-  parts: ReadonlyArray<BodyPartStatItem>;
-  metric: BalanceMetric;
-  hasAnyWorkouts?: boolean;
-}
-
-export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartProps) {
+export function RadarChart({ points, max, metric }: BalanceChart) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -25,7 +18,7 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
   useEffect(() => {
     setSelectedIdx(null);
     setHoveredIdx(null);
-  }, [parts, metric]);
+  }, [points, metric]);
 
   useEffect(() => {
     if (selectedIdx === null && hoveredIdx === null) return;
@@ -49,26 +42,18 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
     };
   }, [hoveredIdx, selectedIdx]);
 
-  const total = parts.reduce((acc, p) => acc + (metric === 'sets' ? p.sets : p.volume), 0);
-
   const W = 400;
   const H = 340;
   const cx = W / 2;
   const cy = H / 2 + 4;
   const radius = 104;
-  const count = parts.length || 6;
+  const angleAt = (i: number) => -Math.PI / 2 + (i * 2 * Math.PI) / points.length;
 
-  const values = parts.map((p) => (metric === 'sets' ? p.sets : p.volumeShare));
-  const maxVal = Math.max(1, ...values);
-  const angleAt = (i: number) => -Math.PI / 2 + (i * 2 * Math.PI) / count;
-
-  const dataPoints = parts.map((part, i) => {
+  const dataPoints = points.map((point, i) => {
     const a = angleAt(i);
-    const val = metric === 'sets' ? part.sets : part.volumeShare;
-    const ratio = maxVal > 0 ? val / maxVal : 0;
-    const r = radius * ratio;
+    const r = radius * point.value / max;
     return {
-      part,
+      ...point,
       x: cx + r * Math.cos(a),
       y: cy + r * Math.sin(a),
     };
@@ -77,43 +62,31 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
   const activeIdx = hoveredIdx !== null ? hoveredIdx : selectedIdx;
   const activePoint = activeIdx !== null ? dataPoints[activeIdx] ?? null : null;
 
+  const anchorX = activePoint?.x;
+  const anchorY = activePoint?.y;
   useLayoutEffect(() => {
-    if (!activePoint || !wrapRef.current || !tooltipRef.current) return;
-    const rect = wrapRef.current.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const pos = computeChartTooltipPosition({
-      anchorX: (activePoint.x / W) * rect.width,
-      anchorY: (activePoint.y / H) * rect.height,
-      containerWidth: rect.width,
-      containerHeight: rect.height,
-      tooltipWidth: tooltipRef.current.offsetWidth || 180,
-      tooltipHeight: tooltipRef.current.offsetHeight || 72,
-    });
-    setTooltipPos(pos);
-  }, [activePoint]);
+    const wrap = wrapRef.current;
+    const tooltip = tooltipRef.current;
+    if (anchorX === undefined || anchorY === undefined || !wrap || !tooltip) return;
 
-  if (total === 0) {
-    const hasBodyweightSetsOnly = hasAnyWorkouts && metric === 'volume' && parts.some((p) => p.sets > 0);
-    const emptyTitle = !hasAnyWorkouts
-      ? 'まだトレーニング記録がありません'
-      : hasBodyweightSetsOnly
-      ? '選択期間のボリューム記録がありません'
-      : '選択期間のトレーニングデータがありません';
-    const emptySub = !hasAnyWorkouts
-      ? '「記録」タブからトレーニングを登録すると、部位バランスが表示されます。'
-      : hasBodyweightSetsOnly
-      ? '自重（0kg）の記録のみの場合は、表示数値を「セット数」に切り替えて確認できます。'
-      : '期間を「直近30日」や「全期間」に切り替えるか、新しい記録を追加してください。';
-    return (
-      <div className="chart-empty">
-        <div className="chart-empty-icon" aria-hidden="true">
-          <EmptyRadarIcon />
-        </div>
-        <p className="chart-empty-title">{emptyTitle}</p>
-        <p className="chart-empty-sub">{emptySub}</p>
-      </div>
-    );
-  }
+    const reposition = () => {
+      const rect = wrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      setTooltipPos(computeChartTooltipPosition({
+        anchorX: (anchorX / W) * rect.width,
+        anchorY: (anchorY / H) * rect.height,
+        containerWidth: rect.width,
+        containerHeight: rect.height,
+        tooltipWidth: tooltip.offsetWidth,
+        tooltipHeight: tooltip.offsetHeight,
+      }));
+    };
+    reposition();
+    const observer = new ResizeObserver(reposition);
+    observer.observe(wrap);
+    observer.observe(tooltip);
+    return () => observer.disconnect();
+  }, [anchorX, anchorY]);
 
   const ringLevels = [0.25, 0.5, 0.75, 1];
   const polygonPoints = dataPoints.map((d) => `${d.x.toFixed(1)},${d.y.toFixed(1)}`).join(' ');
@@ -129,9 +102,9 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
         }
       }}
     >
-      <svg viewBox={`0 0 ${W} ${H}`} className="radar-svg" role="img" aria-label="部位バランスレーダーチャート">
+      <svg viewBox={`0 0 ${W} ${H}`} className="radar-svg" role="group" aria-label="部位バランスレーダーチャート">
         {ringLevels.map((level) => {
-          const pts = parts
+          const pts = points
             .map((_, i) => {
               const a = angleAt(i);
               const r = radius * level;
@@ -141,7 +114,7 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
           return <polygon key={level} points={pts} fill="none" stroke="var(--chart-grid)" strokeWidth="1" />;
         })}
 
-        {parts.map((part, i) => {
+        {points.map(({ part, label, value }, i) => {
           const a = angleAt(i);
           const x2 = cx + radius * Math.cos(a);
           const y2 = cy + radius * Math.sin(a);
@@ -153,8 +126,7 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
           if (Math.cos(a) > 0.25) anchor = 'start';
           else if (Math.cos(a) < -0.25) anchor = 'end';
 
-          const subText = metric === 'sets' ? `${part.sets} set` : `${part.volumeShare}%`;
-          const isZero = part.sets === 0;
+          const isZero = value === 0;
 
           return (
             <g key={part.id}>
@@ -175,7 +147,7 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
                 textAnchor={anchor}
                 className={`radar-sublabel ${isZero ? 'is-zero' : ''}`}
               >
-                {subText}
+                {label}
               </text>
             </g>
           );
@@ -199,7 +171,7 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
               tabIndex={0}
               role="button"
               aria-pressed={isSelected}
-              aria-label={`${d.part.label} ${d.part.sets}セット`}
+              aria-label={`${d.part.label} ${d.detail}`}
               onPointerEnter={(ev) => {
                 if (ev.pointerType === 'mouse') setHoveredIdx(idx);
               }}
@@ -259,18 +231,10 @@ export function RadarChart({ parts, metric, hasAnyWorkouts = true }: RadarChartP
           <>
             <div className="tooltip-date">{activePoint.part.label}</div>
             <div className="tooltip-metrics">
-              <span>
-                セット数:{' '}
-                <strong>
-                  {activePoint.part.sets} set ({activePoint.part.setsShare}%)
-                </strong>
-              </span>
-              <span>
-                ボリューム:{' '}
-                <strong>
-                  {formatNumber(activePoint.part.volume)}kg ({activePoint.part.volumeShare}%)
-                </strong>
-              </span>
+              <strong>週平均換算 {formatWeekly(activePoint.part.weeklyAdjustedSets)} set/週</strong>
+              <span>直接 {formatWeekly(activePoint.part.weeklyDirectSets)} ＋ 補助 {formatWeekly(activePoint.part.weeklyIndirectSets)} set/週</span>
+              <span>期間内の直接記録 {activePoint.part.sets} set（{activePoint.part.setsShare}%）</span>
+              <span>総重量 {formatNumber(activePoint.part.volume)} kg（{activePoint.part.volumeShare}%）</span>
             </div>
           </>
         ) : null}
