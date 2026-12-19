@@ -71,53 +71,54 @@ export function RealtimeSetRow({
       className={`rt-set-row${row.completed ? ' is-completed' : ''}${isSliderOpen ? ' is-weight-open' : ''}${hasRowError ? ' is-row-error' : ''}`}
       data-set-idx={idx}
     >
-      <span className="rt-set-num">{idx + 1}</span>
+      <div className="rt-set-meta-row">
+        <div className="rt-set-meta-left">
+          <span className="rt-set-num">{idx + 1}</span>
 
-      <div className="rt-ref-cell">
-        {prevSet ? (
-          <span className="rt-ref-group">
-            <span className="rt-ref-tag">前回</span>
-            <button
-              type="button"
-              className="rt-prev-pill"
-              data-copy-prev-weight={idx}
-              disabled={row.completed}
-              title="前回の重量のみコピー"
-              onClick={() => onCopyPrevSingleField(idx, 'weight')}
-            >
-              {formatWeightDisplay(prevSet.weight, formatNumber)}
-            </button>
-            <button
-              type="button"
-              className="rt-prev-pill"
-              data-copy-prev-reps={idx}
-              disabled={row.completed}
-              title="前回の回数のみコピー"
-              onClick={() => onCopyPrevSingleField(idx, 'reps')}
-            >
-              {prevSet.reps}回
-            </button>
-          </span>
-        ) : (
-          <span className="rt-prev-empty">前回: —</span>
-        )}
-        {idx > 0 ? (
-          <button
-            type="button"
-            className="rt-inherit-prev-btn"
-            data-copy-prev-row={idx}
-            disabled={row.completed || !hasPrevRowValues}
-            title="1つ前のセットから重量と回数を引き継ぐ"
-            onClick={() => onInheritPrevRow(idx)}
-          >
-            ↑ 前セット
-          </button>
-        ) : null}
-      </div>
+          <div className="rt-ref-cell">
+            {prevSet ? (
+              <span className="rt-ref-group">
+                <span className="rt-ref-tag">前回</span>
+                <button
+                  type="button"
+                  className="rt-prev-pill"
+                  data-copy-prev-weight={idx}
+                  disabled={row.completed}
+                  title="前回の重量のみコピー"
+                  onClick={() => onCopyPrevSingleField(idx, 'weight')}
+                >
+                  {formatWeightDisplay(prevSet.weight, formatNumber)}
+                </button>
+                <button
+                  type="button"
+                  className="rt-prev-pill"
+                  data-copy-prev-reps={idx}
+                  disabled={row.completed}
+                  title="前回の回数のみコピー"
+                  onClick={() => onCopyPrevSingleField(idx, 'reps')}
+                >
+                  {prevSet.reps}回
+                </button>
+              </span>
+            ) : (
+              <span className="rt-prev-empty">前回 —</span>
+            )}
+            {idx > 0 ? (
+              <button
+                type="button"
+                className="rt-inherit-prev-btn"
+                data-copy-prev-row={idx}
+                disabled={row.completed || !hasPrevRowValues}
+                title="1つ前のセットから重量と回数を引き継ぐ"
+                onClick={() => onInheritPrevRow(idx)}
+              >
+                ↑前
+              </button>
+            ) : null}
+          </div>
+        </div>
 
-      <div className="rt-field-wrap rt-weight-wrap">
-        <div className="rt-weight-label-row">
-          <span className="rt-mobile-label">重量 (kg)</span>
+        <div className="rt-remove-cell">
           <button
             type="button"
             className={`rt-slider-toggle-btn${isSliderOpen ? ' is-open' : ''}`}
@@ -129,9 +130,22 @@ export function RealtimeSetRow({
             onClick={handleToggleSliderClick}
           >
             <SlidersIcon />
-            <span className="rt-slider-toggle-label">{isSliderOpen ? '閉じる' : 'スライダー'}</span>
+          </button>
+          <button
+            type="button"
+            className="rt-remove-btn"
+            data-remove-set-idx={idx}
+            aria-label={`${idx + 1}セット目を削除`}
+            title="セット削除"
+            hidden={!canRemove}
+            onClick={() => onRemoveSet(idx)}
+          >
+            ×
           </button>
         </div>
+      </div>
+
+      <div className="rt-field-wrap rt-weight-wrap">
         <div className={`rt-stepper${hasWeightError ? ' is-field-error' : ''}`}>
           <button
             type="button"
@@ -174,7 +188,6 @@ export function RealtimeSetRow({
       </div>
 
       <div className="rt-field-wrap rt-reps-wrap">
-        <span className="rt-mobile-label">回数</span>
         <div className={`rt-stepper${hasRepsError ? ' is-field-error' : ''}`}>
           <button
             type="button"
@@ -233,20 +246,6 @@ export function RealtimeSetRow({
           onClick={() => onToggleCompleted(idx)}
         >
           <CheckIcon />
-        </button>
-      </div>
-
-      <div className="rt-remove-cell">
-        <button
-          type="button"
-          className="rt-remove-btn"
-          data-remove-set-idx={idx}
-          aria-label={`${idx + 1}セット目を削除`}
-          title="セット削除"
-          hidden={!canRemove}
-          onClick={() => onRemoveSet(idx)}
-        >
-          ×
         </button>
       </div>
 

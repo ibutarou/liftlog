@@ -22,6 +22,7 @@ interface IntervalTimerDockProps {
   onAdjust: (deltaSec: number) => void;
   onReset: () => void;
   onToggleMute: () => void;
+  onToggleAutoStart: () => void;
   onToggleExpandMobile: () => void;
   onToggleCompact: () => void;
   onExpandFromCompact: () => void;
@@ -39,6 +40,7 @@ export function IntervalTimerDock({
   onAdjust,
   onReset,
   onToggleMute,
+  onToggleAutoStart,
   onToggleExpandMobile,
   onToggleCompact,
   onExpandFromCompact,
@@ -258,6 +260,19 @@ export function IntervalTimerDock({
               <div className="timer-secondary-actions">
                 <button
                   type="button"
+                  id="realtimeAutoTimerToggle"
+                  className={`timer-btn-icon timer-secondary-btn timer-auto-btn${timer.autoStart ? ' is-on' : ''}`}
+                  role="switch"
+                  aria-checked={timer.autoStart}
+                  aria-label="セット完了時に自動でタイマーを開始"
+                  title="セット完了時に自動開始"
+                  onClick={onToggleAutoStart}
+                >
+                  <span className="timer-secondary-label">自動開始</span>
+                  <span className="rt-switch-pill">{timer.autoStart ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
                   id="timerResetBtn"
                   className="timer-btn-icon timer-secondary-btn"
                   aria-label="タイマーをリセット"
@@ -277,7 +292,7 @@ export function IntervalTimerDock({
                   onClick={onToggleMute}
                 >
                   {timer.muted ? <VolumeOffIcon /> : <VolumeOnIcon />}
-                  <span className="timer-secondary-label">{timer.muted ? '消音中' : '通知音'}</span>
+                  <span className="timer-secondary-label">{timer.muted ? '消音' : '通知音'}</span>
                 </button>
                 <button
                   type="button"

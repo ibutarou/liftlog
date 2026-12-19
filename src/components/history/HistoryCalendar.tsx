@@ -72,8 +72,8 @@ export function HistoryCalendar({
         <span id="calMonthSummary" className="muted-badge">
           {cal
             ? activePart
-              ? `${cal.monthLabel}の集計（当月・${activePart.label}）：実施 ${cal.trainedDaysCount}日 ・ ${cal.monthTotalSets} set`
-              : `${cal.monthLabel}の集計（当月分）：実施 ${cal.trainedDaysCount}日 ・ ${cal.monthTotalSets} set`
+              ? `${activePart.label}：実施 ${cal.trainedDaysCount}日 · ${cal.monthTotalSets} set`
+              : `当月：実施 ${cal.trainedDaysCount}日 · ${cal.monthTotalSets} set`
             : ''}
         </span>
       </div>

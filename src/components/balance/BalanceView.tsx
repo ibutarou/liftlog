@@ -83,12 +83,9 @@ export function BalanceView({
     >
       <div className="card">
         <div className="section-toolbar">
-          <div>
-            <h1 id="balance-heading" className="card-title">
-              部位バランス分析
-            </h1>
-            <p className="card-subtitle">直接鍛えたセットと、補助で使った分を合わせて週平均を比べます。</p>
-          </div>
+          <h1 id="balance-heading" className="card-title">
+            部位バランス
+          </h1>
           <div id="periodFilterGroup" className="segmented-control" role="group" aria-label="集計期間を選択">
             {PERIOD_OPTIONS.map((opt) => {
               const active = String(opt.value) === String(balancePeriod);

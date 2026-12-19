@@ -248,7 +248,7 @@ export function ExerciseCombobox({
           aria-expanded={isOpen}
           aria-controls={listboxId}
           aria-activedescendant={activeOptionId}
-          placeholder="例：ベンチプレス"
+          placeholder="種目名を入力・検索..."
           autoComplete="off"
           enterKeyHint={submitLabel ? 'go' : 'done'}
           required

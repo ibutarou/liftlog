@@ -785,6 +785,7 @@ export function MachoMemoApp() {
           onAdjust={timerCtrl.adjust}
           onReset={timerCtrl.reset}
           onToggleMute={timerCtrl.toggleMute}
+          onToggleAutoStart={timerCtrl.toggleAutoStart}
           onToggleExpandMobile={timerCtrl.toggleExpandMobile}
           onToggleCompact={timerCtrl.toggleCompact}
           onExpandFromCompact={timerCtrl.expandFromCompact}
@@ -797,6 +798,7 @@ export function MachoMemoApp() {
             completedCount={recordCtrl.progressStats.completedCount}
             totalCount={recordCtrl.progressStats.totalCount}
             completedVolume={recordCtrl.progressStats.completedVolume}
+            bestOneRM={recordCtrl.progressStats.bestOneRM}
             editingId={recordCtrl.editingId}
             realtimeError={recordCtrl.realtimeError || historyError}
             onFinish={recordCtrl.handleFinishWorkout}
@@ -835,6 +837,8 @@ export function MachoMemoApp() {
         isOpen={settingsModalOpen}
         isBlockedByChildModal={confirmOpen || pendingImport !== null}
         workoutCount={workouts.length}
+        timerAutoStart={timerCtrl.timer.autoStart}
+        onToggleTimerAutoStart={timerCtrl.toggleAutoStart}
         importStatusBanner={importStatusBanner}
         onDismissImportStatus={() => setImportStatusBanner(null)}
         onClose={handleCloseSettingsModal}

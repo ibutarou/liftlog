@@ -111,6 +111,25 @@ export function CalendarIcon(): ReactElement {
   );
 }
 
+export function FilterIcon(): ReactElement {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M3 5h18l-7 8v5l-4 2v-7L3 5z" />
+    </svg>
+  );
+}
+
 export function CheckIcon(): ReactElement {
   return (
     <svg

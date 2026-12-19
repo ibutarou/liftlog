@@ -132,17 +132,14 @@ export function PlateCalculatorModal({
       <div className="modal-backdrop" data-close-plate-modal onClick={onClose} />
       <div ref={dialogRef} className="modal-dialog framed-modal plate-modal-dialog">
         <div className="modal-header">
-          <div>
-            <div className="plate-title-row">
-              <span className="plate-title-icon" aria-hidden="true">
-                <PlateDiscIcon />
-              </span>
-              <h2 id="plateCalcModalTitle" className="modal-title">
-                プレート換算
-              </h2>
-              <span className="plate-set-pill">SET {targetSetIndex + 1}</span>
-            </div>
-            <p className="modal-subtitle">目標重量から片側に付けるプレート枚数を計算します。</p>
+          <div className="plate-title-row">
+            <span className="plate-title-icon" aria-hidden="true">
+              <PlateDiscIcon />
+            </span>
+            <h2 id="plateCalcModalTitle" className="modal-title">
+              プレート換算
+            </h2>
+            <span className="plate-set-pill">SET {targetSetIndex + 1}</span>
           </div>
           <button
             ref={closeBtnRef}

@@ -96,14 +96,9 @@ export function PresetEditorModal({
       <div className="modal-backdrop" data-close-preset-modal onClick={onClose} />
       <div ref={dialogRef} className="modal-dialog framed-modal">
         <div className="modal-header">
-          <div>
-            <h2 id="presetModalTitle" className="modal-title">
-              よく使う種目を編集
-            </h2>
-            <p className="modal-subtitle">
-              種目入力欄の下に表示されるショートカットを部位ごとに管理できます。
-            </p>
-          </div>
+          <h2 id="presetModalTitle" className="modal-title">
+            よく使う種目を編集
+          </h2>
           <button
             type="button"
             ref={closeRef}

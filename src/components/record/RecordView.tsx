@@ -12,7 +12,7 @@ import {
   normalizeExerciseName,
   sortWorkoutsNewestFirst,
 } from '@/lib/calculations';
-import { formatNumber } from '@/lib/chartHelpers';
+import { formatNumber, formatShortDate } from '@/lib/chartHelpers';
 import { BODY_PARTS, BODY_PART_MAP, REALTIME_CONFIG } from '@/lib/constants';
 import type {
   BodyPartId,
@@ -185,24 +185,75 @@ export function RecordView({
         <div className="card form-card">
           <div className={inWorkout ? 'workout-header' : 'form-card-header'}>
             {inWorkout && (
-              <button type="button" id="backToExercises" className="btn-secondary-sm" onClick={onBack}>
-                {changing ? 'キャンセル' : '‹ 戻る'}
+              <button
+                type="button"
+                id="backToExercises"
+                className="btn-secondary-sm workout-back-btn"
+                aria-label={changing ? '種目変更をキャンセル' : '種目選択へ戻る'}
+                onClick={onBack}
+              >
+                {changing ? '戻る' : '‹'}
               </button>
             )}
-            <div>
+            <div className="workout-header-title-wrap">
               <h1 id="record-heading" className="card-title" tabIndex={-1}>
                 {changing ? '種目を変更' : inWorkout ? trimmedExercise : editingId ? '記録を編集' : '種目を選択'}
               </h1>
-              <p className="card-subtitle">
-                {changing
-                  ? `「${changingFrom}」のセットとメモを引き継ぎます`
-                  : inWorkout ? `${partObj.label} · ${selectedDate}` : editingId ? '記録の内容を修正できます' : '種目を選ぶと記録を開始します'}
-              </p>
+              {inWorkout ? (
+                <div className="workout-sub-row">
+                  <p className="card-subtitle">
+                    {changing
+                      ? `「${changingFrom}」のセットを引き継ぎます`
+                      : `${partObj.label} · ${formatShortDate(selectedDate)}${!prevSession && trimmedExercise ? ' · 初回' : ''}`}
+                  </p>
+                  {!changing && onBeginExerciseChange && (
+                    <button
+                      type="button"
+                      className="workout-change-link change-exercise"
+                      onClick={onBeginExerciseChange}
+                    >
+                      変更
+                    </button>
+                  )}
+                </div>
+              ) : editingId ? (
+                <p className="card-subtitle">記録の内容を修正できます</p>
+              ) : null}
             </div>
-            {inWorkout && !changing && onBeginExerciseChange && (
-              <button type="button" className="btn-secondary-sm change-exercise" onClick={onBeginExerciseChange}>
-                種目を変更
-              </button>
+            {inWorkout && !changing && (
+              <div className="workout-header-tools">
+                <button
+                  ref={plateCalcBtnRef}
+                  type="button"
+                  id="openPlateCalcBtn"
+                  className={`rt-plate-btn${plateCalcOpen ? ' is-active' : ''}`}
+                  aria-expanded={plateCalcOpen}
+                  aria-controls="plateCalcModal"
+                  title="プレート換算"
+                  onClick={() => onOpenPlateCalc()}
+                >
+                  <span className="rt-plate-btn-icon" aria-hidden="true">
+                    <PlateDiscIcon />
+                  </span>
+                  <span>換算</span>
+                </button>
+                <button
+                  type="button"
+                  id="openTimerBtn"
+                  className={`rt-use-timer-btn${timerVisible ? ' is-active' : ''}`}
+                  aria-pressed={timerVisible}
+                  aria-controls="intervalTimerBar"
+                  title="インターバルタイマー"
+                  onClick={onToggleTimerOpen}
+                >
+                  <span className="rt-use-timer-icon" aria-hidden="true">
+                    <TimerIcon />
+                  </span>
+                  <span className="rt-use-timer-label">
+                    {timerVisible ? '表示中' : 'タイマー'}
+                  </span>
+                </button>
+              </div>
             )}
             <div className="form-header-controls" hidden={inWorkout}>
               <label htmlFor="inputDate" className="sr-only">
@@ -224,7 +275,7 @@ export function RecordView({
                 hidden={!editingId}
                 onClick={onCancelEdit}
               >
-                編集をキャンセル
+                キャンセル
               </button>
             </div>
           </div>
@@ -263,7 +314,7 @@ export function RecordView({
 
             <div className="field-group exercise-field-group" hidden={inWorkout && !changing}>
               <label htmlFor="inputExercise" className="field-label">
-                種目名 <span className="optional-tag">入力または候補から選択</span>
+                種目名
               </label>
               <ExerciseCombobox
                 key={pickingExercise ? 'selection' : 'record'}
@@ -295,7 +346,11 @@ export function RecordView({
                     編集
                   </button>
                 </div>
-                <div id="presetExerciseChips" className="preset-chips">
+                <div
+                  id="presetExerciseChips"
+                  className="preset-launcher-grid"
+                  style={{ '--part-color': partObj.color } as React.CSSProperties}
+                >
                   {currentPresets.length === 0 ? (
                     <span className="preset-empty-hint">
                       {changing ? '種目名を入力してください' : 'ショートカット未登録（「編集」から追加できます）'}
@@ -309,12 +364,15 @@ export function RecordView({
                         <button
                           key={name}
                           type="button"
-                          className={`chip-btn${isCurrent ? ' is-active' : ''}`}
+                          className={`preset-tile${isCurrent ? ' is-active' : ''}`}
                           data-preset-exercise={name}
                           title={name}
                           onClick={() => onSelectPresetExercise(name)}
                         >
-                          {name}
+                          <span className="preset-tile-label">{name}</span>
+                          <span className="preset-tile-chevron" aria-hidden="true">
+                            ›
+                          </span>
                         </button>
                       );
                     })
@@ -324,60 +382,8 @@ export function RecordView({
             </div>
 
             <div id="realtimeFormBody" className="realtime-form-body" hidden={pickingExercise}>
-              <div id="realtimePrevBar" className="rt-prev-bar">
-                {!trimmedExercise ? (
-                  <span className="rt-prev-hint">種目を選択すると前回の重量・回数を別々にコピーできます</span>
-                ) : !prevSession ? (
-                  <span className="rt-prev-hint">
-                    {inWorkout ? '初めての記録です' : `「${trimmedExercise}」の過去記録はまだありません（初回）`}
-                  </span>
-                ) : (
-                  <>
-                    <div className="rt-prev-info">
-                      <span className="prev-record-badge">前回 {prevSession.date}</span>
-                      <span className="rt-prev-summary">{prevSession.sets.length}セット記録</span>
-                    </div>
-                    <div className="rt-prev-actions">
-                      <button
-                        type="button"
-                        id="copyAllPrevWeightBtn"
-                        className="copy-prev-btn"
-                        onClick={() => onCopyAllPrevField('weight')}
-                      >
-                        重量をコピー
-                      </button>
-                      <button
-                        type="button"
-                        id="copyAllPrevRepsBtn"
-                        className="copy-prev-btn"
-                        onClick={() => onCopyAllPrevField('reps')}
-                      >
-                        回数をコピー
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="rt-toolbar">
-                <div id="realtimeProgressSummary" className="rt-progress-summary">
-                  <span>
-                    完了: <strong>{progressStats.completedCount} / {progressStats.totalCount}</strong> set
-                  </span>
-                  <span className="rt-summary-sep">·</span>
-                  <span>
-                    合計: <strong>{formatNumber(progressStats.completedVolume)}</strong> kg
-                  </span>
-                  {progressStats.bestOneRM > 0 ? (
-                    <>
-                      <span className="rt-summary-sep">·</span>
-                      <span>
-                        1RM: <strong>{formatNumber(progressStats.bestOneRM)}</strong> kg
-                      </span>
-                    </>
-                  ) : null}
-                </div>
-                <div className="rt-toolbar-controls">
+              {!inWorkout && editingId ? (
+                <div className="rt-edit-tools-row">
                   <button
                     ref={plateCalcBtnRef}
                     type="button"
@@ -404,31 +410,47 @@ export function RecordView({
                       <TimerIcon />
                     </span>
                     <span className="rt-use-timer-label">
-                      {timerVisible ? 'タイマー表示中' : 'タイマーを使用'}
+                      {timerVisible ? 'タイマー表示中' : 'タイマー'}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    id="realtimeAutoTimerToggle"
-                    className={`rt-auto-timer-btn${timerAutoStart ? ' is-on' : ''}`}
-                    role="switch"
-                    aria-checked={timerAutoStart}
-                    onClick={onToggleAutoStart}
-                  >
-                    <span>完了時に自動タイマー</span>
-                    <span className="rt-switch-pill">{timerAutoStart ? 'ON' : 'OFF'}</span>
-                  </button>
                 </div>
-              </div>
+              ) : null}
+
+              {prevSession ? (
+                <div id="realtimePrevBar" className="rt-prev-bar">
+                  <div className="rt-prev-info">
+                    <span className="prev-record-badge">前回 {formatShortDate(prevSession.date)}</span>
+                    <span className="rt-prev-summary">{prevSession.sets.length}セット</span>
+                  </div>
+                  <div className="rt-prev-actions">
+                    <button
+                      type="button"
+                      id="copyAllPrevWeightBtn"
+                      className="copy-prev-btn"
+                      onClick={() => onCopyAllPrevField('weight')}
+                    >
+                      重量コピー
+                    </button>
+                    <button
+                      type="button"
+                      id="copyAllPrevRepsBtn"
+                      className="copy-prev-btn"
+                      onClick={() => onCopyAllPrevField('reps')}
+                    >
+                      回数コピー
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               <div id="realtimeSetsWrap" className="rt-sets-wrap">
                 <div className="rt-sets-head" aria-hidden="true">
-                  <span>SET</span>
-                  <span>参照 / 引継</span>
+                  <span className="rt-head-desktop">SET</span>
+                  <span className="rt-head-desktop">参照 / 引継</span>
                   <span>重量 (kg)</span>
                   <span>回数</span>
                   <span>完了</span>
-                  <span>削除</span>
+                  <span className="rt-head-desktop">操作</span>
                 </div>
                 <div id="realtimeSetsList" ref={setsListRef} className="rt-sets-list">
                   {sets.map((row, idx) => {
@@ -479,15 +501,15 @@ export function RecordView({
               </button>
 
               <div className="field-group rt-memo-group">
-                <label htmlFor="realtimeMemo" className="field-label">
-                  メモ <span className="optional-tag">任意</span>
+                <label htmlFor="realtimeMemo" className="sr-only">
+                  メモ（任意）
                 </label>
                 <input
                   id="realtimeMemo"
                   type="text"
-                  className="field-input"
+                  className="field-input rt-memo-input"
                   maxLength={140}
-                  placeholder="フォームの意識点や体調など"
+                  placeholder="メモ（フォームの意識点や体調など）"
                   value={memo}
                   onChange={(ev) => onChangeMemo(ev.target.value)}
                 />
@@ -498,10 +520,10 @@ export function RecordView({
 
         <aside className="record-side" hidden={inWorkout}>
           <div className="card">
-            <div className="card-header-row">
-              <h2 className="card-title-sm">選択中の日付の記録</h2>
+            <div className="card-header-row compact-header">
+              <h2 className="card-title-sm">選択中の日の記録</h2>
               <span id="selectedDateBadge" className="muted-badge">
-                {selectedDate}
+                {formatShortDate(selectedDate)}
               </span>
             </div>
             <div id="dayWorkoutsList" className="day-workouts-list">
@@ -511,7 +533,6 @@ export function RecordView({
                     <EmptyDumbbellIcon />
                   </div>
                   <p className="day-empty-title">この日の記録はまだありません</p>
-                  <p className="day-empty-sub">種目を選んでトレーニングを記録しましょう</p>
                 </div>
               ) : (
                 dayEntries.map((w) => {
@@ -549,27 +570,24 @@ export function RecordView({
             </div>
           </div>
 
-          <div className="card quick-insight-card">
-            <div className="card-header-row compact-header">
-              <h2 className="card-title-sm">直近のサマリー（7日間）</h2>
-            </div>
-            <div id="quickSummaryGrid" className="quick-summary-grid">
+          <div className="quick-insight-card">
+            <div id="quickSummaryGrid" className="quick-summary-grid" aria-label="直近7日間のサマリー">
               <div className="mini-stat">
-                <div className="mini-stat-label">セット数</div>
+                <div className="mini-stat-label">7日セット</div>
                 <div className="mini-stat-value">
                   <span className="mini-stat-num">{stats7.totalSets}</span>
                   <span className="mini-stat-unit">set</span>
                 </div>
               </div>
               <div className="mini-stat">
-                <div className="mini-stat-label">総ボリューム</div>
+                <div className="mini-stat-label">7日合計</div>
                 <div className="mini-stat-value">
                   <span className="mini-stat-num">{formatNumber(stats7.totalVolume)}</span>
                   <span className="mini-stat-unit">kg</span>
                 </div>
               </div>
               <div className="mini-stat">
-                <div className="mini-stat-label">実施部位数</div>
+                <div className="mini-stat-label">実施部位</div>
                 <div className="mini-stat-value">
                   <span className="mini-stat-num">{trainedPartsCount}</span>
                   <span className="mini-stat-unit">/ 6</span>
