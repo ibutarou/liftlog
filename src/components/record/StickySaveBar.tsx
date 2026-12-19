@@ -45,9 +45,10 @@ export function StickySaveBar({
           type="button"
           id="finishRealtimeBtn"
           className="btn-primary-lg rt-save-btn"
+          disabled={!completedCount}
           onClick={onFinish}
         >
-          {editingId ? 'この内容で更新する' : 'ワークアウト完了'}
+          {completedCount ? `${completedCount}セットを${editingId ? '更新' : '保存'}` : '✓ を付けると保存できます'}
         </button>
       </div>
     </div>

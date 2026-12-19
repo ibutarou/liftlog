@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { EmptyDumbbellIcon, PlateDiscIcon, TimerIcon } from '@/components/icons/UiIcons';
+import { useSetInputViewport } from '@/hooks/useSetInputViewport';
 import { ExerciseCombobox } from '@/components/record/ExerciseCombobox';
 import { RealtimeSetRow } from '@/components/record/RealtimeSetRow';
 import {
@@ -134,6 +135,22 @@ export function RecordView({
   onStartEditWorkout,
 }: RecordViewProps) {
   const setsListRef = useRef<HTMLDivElement | null>(null);
+
+  useSetInputViewport(isActive && changingFrom === null && (inWorkout || !!editingId), activeWeightIdx);
+
+  useEffect(() => {
+    if (activeWeightIdx === null) return;
+    const handleClickOutside = (ev: MouseEvent) => {
+      if (!(ev.target instanceof Element)) return;
+      if (!ev.target.closest('.rt-set-row.is-weight-open, .timer-input-row')) {
+        setActiveWeightIdx(null);
+      }
+    };
+    document.addEventListener('click', handleClickOutside);
+    return () => {
+      document.removeEventListener('click', handleClickOutside);
+    };
+  }, [activeWeightIdx, setActiveWeightIdx]);
 
   const partObj = BODY_PART_MAP[selectedBodyPart];
   const currentPresets = Array.isArray(exercisePresets[selectedBodyPart])
@@ -538,7 +555,7 @@ export function RecordView({
             </div>
             <div id="quickSummaryGrid" className="quick-summary-grid">
               <div className="mini-stat">
-                <div className="mini-stat-label">7日間セット数</div>
+                <div className="mini-stat-label">セット数</div>
                 <div className="mini-stat-value">
                   <span className="mini-stat-num">{stats7.totalSets}</span>
                   <span className="mini-stat-unit">set</span>

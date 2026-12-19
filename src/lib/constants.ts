@@ -34,7 +34,7 @@ export const BODY_PARTS: readonly BodyPartConfig[] = [
   {
     id: 'core',
     label: '体幹/腹筋',
-    color: '#8b5cf6',
+    color: '#dc4327',
     presets: ['アブローラー', 'ハンギングレッグレイズ', 'ケーブルクランチ', 'プランク'],
   },
 ] as const;

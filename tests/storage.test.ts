@@ -206,6 +206,13 @@ describe('storage and JSON import/export', () => {
     });
   });
 
+  it('preserves automatic set values separately from manual draft entries', () => {
+    const manual = { weight: '25', reps: '8', completed: false };
+    const sets = [manual, { ...manual, isAutoPrefilled: true }];
+    saveRealtimeDraft({ sets });
+    expect(loadRealtimeDraft()?.sets).toEqual(sets);
+  });
+
   it('addWorkoutsBatch, timerPrefs, and realtimeDraft persist cleanly in localStorage', () => {
     setGlobalLocalStorage(
       createMockStorage({

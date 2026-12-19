@@ -42,6 +42,7 @@ import {
   getPreviousSessionSets,
   getUniqueExercises,
   inheritFromPreviousSet,
+  getUnsavedSetNumbers,
   normalizeForSearch,
   parseLocalDate,
   parseStrictPositiveInt,
@@ -780,6 +781,17 @@ describe('calculations and chart helpers', () => {
       .toEqual({ weight: '60', reps: '10', completed: false });
   });
 
+  it('warns only for unchecked manual entries, including zero weight and partial inputs', () => {
+    const empty = { weight: '', reps: '', completed: false };
+    expect(getUnsavedSetNumbers([
+      empty,
+      { ...empty, weight: '0' },
+      { ...empty, reps: '8' },
+      { ...empty, weight: '50', reps: '10', completed: true },
+      { ...empty, weight: '50', reps: '10', isAutoPrefilled: true },
+    ])).toEqual([2, 3]);
+  });
+
   it('inheritFromPreviousSet carries over weight & reps into Set 2+ safely', () => {
     const rows = [
       { weight: '60', reps: '10', completed: true },
@@ -788,9 +800,11 @@ describe('calculations and chart helpers', () => {
     ];
 
     const autoNext = inheritFromPreviousSet(rows, 1, { onlyIfEmpty: true });
-    expect(autoNext[1]).toEqual({ weight: '60', reps: '10', completed: false });
+    expect(autoNext[1]).toEqual({ weight: '60', reps: '10', completed: false, isAutoPrefilled: true });
+    expect(getUnsavedSetNumbers(autoNext)).toEqual([3]);
 
     const partialFill = inheritFromPreviousSet(autoNext, 2, { onlyIfEmpty: true });
+    expect(getUnsavedSetNumbers(partialFill)).toEqual([3]);
     expect(partialFill[2]).toEqual({ weight: '70', reps: '10', completed: false });
 
     const overwrite = inheritFromPreviousSet(partialFill, 2, { onlyIfEmpty: false });

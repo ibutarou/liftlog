@@ -13,8 +13,10 @@ function resolveVariant(variant?: boolean | ToastVariant): ToastVariant {
 export function useToast() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const noticeId = useRef<string | null>(null);
 
   const dismissToast = useCallback((id: string) => {
+    if (noticeId.current === id) noticeId.current = null;
     const timer = timersRef.current.get(id);
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -22,6 +24,10 @@ export function useToast() {
     }
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
+
+  const dismissNotice = useCallback(() => {
+    if (noticeId.current) dismissToast(noticeId.current);
+  }, [dismissToast]);
 
   const showToast = useCallback(
     (message: string, variant?: boolean | ToastVariant, options?: ToastOptions) => {
@@ -37,15 +43,17 @@ export function useToast() {
         onAction: options?.onAction,
       };
 
+      // Errors and undo actions must survive a new notice or a screen change.
+      if (resolvedVariant !== 'error' && !item.onAction) {
+        dismissNotice();
+        noticeId.current = id;
+      }
       setToasts((prev) => [...prev, item]);
 
-      const timeoutId = setTimeout(() => {
-        timersRef.current.delete(id);
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, durationMs);
+      const timeoutId = setTimeout(() => dismissToast(id), durationMs);
       timersRef.current.set(id, timeoutId);
     },
-    []
+    [dismissNotice, dismissToast]
   );
 
   useEffect(() => {
@@ -60,5 +68,6 @@ export function useToast() {
     toasts,
     showToast,
     dismissToast,
+    dismissNotice,
   };
 }

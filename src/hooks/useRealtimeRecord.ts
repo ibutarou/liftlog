@@ -641,8 +641,8 @@ export function useRealtimeRecord({
           title: '未完了のセットがあります',
           message: `手入力された未完了セット（${labels}）は保存されません。\n完了済みの ${result.totalSets}セットのみ保存しますか？`,
           cancelLabel: '入力に戻る',
-          confirmLabel: '完了済みセットのみ保存',
-          isDanger: false,
+          confirmLabel: `完了した${result.totalSets}セットだけ${editingId ? '更新' : '保存'}`,
+          isDanger: true,
         });
       } finally {
         isFinishingRef.current = false;

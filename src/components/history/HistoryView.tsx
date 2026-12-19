@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarIcon } from '@/components/icons/UiIcons';
 import { HistoryCalendar } from '@/components/history/HistoryCalendar';
 import {
@@ -35,7 +35,7 @@ interface HistoryViewProps {
   onClearSelectedDate: () => void;
   onAddForDate: (dateStr: string) => void;
   onEditWorkout: (id: string) => void;
-  onDeleteWorkout: (id: string) => void;
+  onDeleteWorkout: (id: string) => Promise<boolean>;
   importStatusBanner: ImportStatusBannerState | null;
   onDismissImportStatus: () => void;
 }
@@ -62,6 +62,19 @@ export function HistoryView({
   importStatusBanner,
   onDismissImportStatus,
 }: HistoryViewProps) {
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const deleteRecord = async (id: string, index: number) => {
+    if (!(await onDeleteWorkout(id))) return;
+    requestAnimationFrame(() => {
+      const cards = listRef.current?.querySelectorAll<HTMLElement>('.history-item-card');
+      const target = cards?.[index] ?? cards?.[index - 1] ?? searchRef.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+  };
 
   const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
 
@@ -169,6 +182,7 @@ export function HistoryView({
             </div>
             <div className="history-search-wrap">
               <input
+                ref={searchRef}
                 id="historySearchInput"
                 type="search"
                 className="field-input"
@@ -199,7 +213,7 @@ export function HistoryView({
             ) : null}
           </div>
 
-          <div id="historyList" className="history-cards-list">
+          <div ref={listRef} id="historyList" className="history-cards-list">
             {filtered.length === 0 ? (
               selectedDate ? (
                 <div className="cal-empty-callout">
@@ -221,17 +235,24 @@ export function HistoryView({
                 <p className="empty-muted">条件に一致する履歴がありません。</p>
               )
             ) : (
-              filtered.slice(0, visibleCount).map((w) => {
+              filtered.slice(0, visibleCount).map((w, index) => {
                 const part = BODY_PART_MAP[w.bodyPart] || { label: w.bodyPart, color: '#64748b' };
                 const oneRM = calculateOneRM(w.weight, w.reps);
                 const volume = calculateVolume(w.weight, w.reps, w.sets);
                 const isPR = prIds.has(w.id);
 
                 return (
-                  <div key={w.id} className="history-item-card">
+                  <div
+                    key={w.id}
+                    className="history-item-card"
+                    tabIndex={-1}
+                    role="group"
+                    aria-label={`${w.date} ${w.exerciseName} ${formatWeightDisplay(w.weight)} × ${w.reps}回`}
+                  >
                     <div className="history-item-main">
                       <div className="history-item-top">
-                        <span className="part-tag" style={{ background: part.color }}>
+                        <span className="part-tag">
+                          <span className="part-tag-dot" style={{ background: part.color }} aria-hidden="true" />
                           {part.label}
                         </span>
                         <span className="history-date">{w.date}</span>
@@ -267,7 +288,7 @@ export function HistoryView({
                         type="button"
                         className="btn-danger-sm"
                         data-delete-id={w.id}
-                        onClick={() => onDeleteWorkout(w.id)}
+                        onClick={() => void deleteRecord(w.id, index)}
                       >
                         削除
                       </button>

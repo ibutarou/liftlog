@@ -161,10 +161,11 @@ export function WeightSliderPanel({
           type="button"
           className={`rt-fine-btn is-bodyweight${isZeroWeight ? ' is-active' : ''}`}
           data-rt-set-zero={setIndex}
+          aria-label="自重（0kg）に設定"
           title="自重トレーニング（0kg）に設定"
           onClick={() => onSetZero(setIndex)}
         >
-          自重(0)
+          自重
         </button>
         <button
           type="button"
@@ -217,10 +218,10 @@ export function WeightSliderPanel({
           <PlateDiscIcon />
           <span>片側プレート</span>
         </span>
-        <span className="rt-slider-plate-summary">{plateSummary}</span>
         <span className="rt-slider-plate-action" aria-hidden="true">
           詳細 ›
         </span>
+        <span className="rt-slider-plate-summary">{plateSummary.replaceAll(' + ', ' +\u00a0')}</span>
       </button>
     </div>
   );

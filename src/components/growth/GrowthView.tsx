@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GrowthChart } from '@/components/growth/GrowthChart';
 import {
   formatWeightDisplay,
@@ -39,6 +39,7 @@ export function GrowthView({
 }: GrowthViewProps) {
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const [isScrollableRight, setIsScrollableRight] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(GROWTH_HISTORY_PAGE_SIZE);
 
   const exercises = useMemo(() => getUniqueExercises(workouts), [workouts]);
@@ -68,6 +69,7 @@ export function GrowthView({
 
   useEffect(() => {
     setVisibleCount(GROWTH_HISTORY_PAGE_SIZE);
+    setExpandedId(null);
   }, [growthPeriod, resolvedExercise]);
 
   useEffect(() => {
@@ -77,7 +79,7 @@ export function GrowthView({
       cancelAnimationFrame(id);
       window.removeEventListener('resize', updateScrollFade);
     };
-  }, [history, isActive, updateScrollFade, visibleCount]);
+  }, [history, isActive, updateScrollFade, visibleCount, expandedId]);
 
   const isFiltered = growthPeriod !== 'all';
   const periodOption = PERIOD_OPTIONS.find((opt) => String(opt.value) === String(growthPeriod));
@@ -312,6 +314,7 @@ export function GrowthView({
       <div className="card growth-history-card">
         <div className="card-header-row">
           <h2 className="card-title-sm">この種目の推移履歴</h2>
+          {isScrollableRight && <span className="history-scroll-hint">横にスワイプ →</span>}
           <span id="growthHistoryCount" className="muted-badge">
             {exercises.length === 0 ? '0件' : `${history.totalSessions} 件`}
           </span>
@@ -335,9 +338,17 @@ export function GrowthView({
                 <thead>
                   <tr>
                     <th>日付</th>
-                    <th className="col-num">重量 × 回数 × セット</th>
-                    <th className="col-num">推定1RM</th>
-                    <th className="col-num">総ボリューム</th>
+                    <th className="col-num">
+                      <span className="wide-label">重量 × 回数 × セット</span>
+                      <span className="short-label">重量×回×セット</span>
+                    </th>
+                    <th className="col-num" aria-label="推定1RM">
+                      <span className="wide-label">推定</span>1RM
+                    </th>
+                    <th className="col-num" aria-label="総ボリューム">
+                      <span className="wide-label">総ボリューム</span>
+                      <span className="short-label">合計</span>
+                    </th>
                     <th className="col-memo">メモ</th>
                   </tr>
                 </thead>
@@ -345,48 +356,76 @@ export function GrowthView({
                   {newestFirst.slice(0, visibleCount).map((entry) => {
                     const weightLabel = formatWeightDisplay(entry.weight, formatNumber);
                     const isBodyweightSession = entry.oneRM === 0 && entry.volume === 0;
-                    const multiTitle = entry.setDetails
-                      .map((s) => `${formatWeightDisplay(s.weight, formatNumber)}×${s.reps}×${s.sets}`)
-                      .join(' / ');
+                    const expanded = entry.isMultiWeight && expandedId === entry.id;
                     return (
-                      <tr key={entry.id}>
-                        <td className="col-date">
-                          <span className="date-full">{entry.date}</span>
-                          <span className="date-short">{formatShortDate(entry.date)}</span>
-                        </td>
-                        <td className="col-num">
-                          {entry.isMultiWeight && entry.setDetails.length > 0 ? (
-                            <span title={multiTitle}>
-                              最大 {weightLabel} × {entry.reps}（計{entry.sets}set）
-                            </span>
-                          ) : (
-                            `${weightLabel} × ${entry.reps} × ${entry.sets}`
-                          )}
-                        </td>
-                        <td className="col-num">
-                          <strong>{isBodyweightSession ? '—' : `${formatNumber(entry.oneRM)}kg`}</strong>
-                          {entry.isOneRMPR ? (
-                            <>
-                              {' '}
-                              <span className="pr-pill">
-                                ★ <span className="pr-label-full">1RM </span>PR
-                              </span>
-                            </>
-                          ) : null}
-                        </td>
-                        <td className="col-num">
-                          <strong>{isBodyweightSession ? '—' : `${formatNumber(entry.volume)}kg`}</strong>
-                          {entry.isVolumePR ? (
-                            <>
-                              {' '}
-                              <span className="pr-pill">
-                                ★ <span className="pr-label-full">Vol </span>PR
-                              </span>
-                            </>
-                          ) : null}
-                        </td>
-                        <td className="col-memo">{entry.memo || '—'}</td>
-                      </tr>
+                      <Fragment key={entry.id}>
+                        <tr>
+                          <td className="col-date">
+                            <span className="date-full">{entry.date}</span>
+                            <span className="date-short">{formatShortDate(entry.date)}</span>
+                          </td>
+                          <td className="col-num">
+                            {entry.isMultiWeight && entry.setDetails.length > 0 ? (
+                              <button
+                                type="button"
+                                className="session-breakdown-toggle"
+                                aria-expanded={expanded}
+                                aria-label={`${entry.date}の内訳、${weightLabel} × ${entry.reps}回、計${entry.sets}セット`}
+                                title={entry.setDetails.map((set) =>
+                                  `${formatWeightDisplay(set.weight)} × ${set.reps}回 × ${set.sets}セット`
+                                ).join(' / ')}
+                                onClick={() => setExpandedId(expanded ? null : entry.id)}
+                              >
+                                <span>{weightLabel} × {entry.reps}回</span>
+                                <span>計{entry.sets}セット {expanded ? '▴' : '▾'}</span>
+                              </button>
+                            ) : (
+                              `${weightLabel} × ${entry.reps} × ${entry.sets}`
+                            )}
+                          </td>
+                          <td className="col-num">
+                            <strong>{isBodyweightSession ? '—' : `${formatNumber(entry.oneRM)}kg`}</strong>
+                            {entry.isOneRMPR ? (
+                              <>
+                                {' '}
+                                <span className="pr-pill">
+                                  ★ <span className="pr-label-full">1RM </span>PR
+                                </span>
+                              </>
+                            ) : null}
+                          </td>
+                          <td className="col-num">
+                            <strong>{isBodyweightSession ? '—' : `${formatNumber(entry.volume)}kg`}</strong>
+                            {entry.isVolumePR ? (
+                              <>
+                                {' '}
+                                <span className="pr-pill">
+                                  ★ <span className="pr-label-full">Vol </span>PR
+                                </span>
+                              </>
+                            ) : null}
+                          </td>
+                          <td className="col-memo">{entry.memo || '—'}</td>
+                        </tr>
+                        {expanded && (
+                          <tr className="session-breakdown">
+                            <td colSpan={5}>
+                              <ul>
+                                {entry.setDetails.map((set) => (
+                                  <li key={set.id}>
+                                    {formatWeightDisplay(set.weight)} × {set.reps}回 × {set.sets}セット
+                                  </li>
+                                ))}
+                              </ul>
+                            </td>
+                          </tr>
+                        )}
+                        {entry.memo && (
+                          <tr className="session-memo">
+                            <td colSpan={4}>メモ　{entry.memo}</td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>
