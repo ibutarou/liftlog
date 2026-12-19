@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useModalBehavior } from '@/hooks/useModalBehavior';
 import { computeTutorialPopoverPosition } from '@/lib/calculations';
 import type { TabId } from '@/types/workout';
@@ -124,7 +124,12 @@ export function TutorialOverlay({
       });
 
       setSpotlightStyle(pos.spotlight);
-      setCardStyle({ top: pos.top, left: pos.left });
+      // Keep the next action under the same thumb across all mobile steps.
+      const mobile = window.matchMedia('(max-width: 768px)').matches;
+      const top = mobile && cardRect
+        ? Math.max(8, window.innerHeight - mobileNavHeight - cardRect.height - 12)
+        : pos.top;
+      setCardStyle({ top, left: pos.left });
       setIsPositioned(true);
     },
     [getSafeViewportInsets]
@@ -142,7 +147,8 @@ export function TutorialOverlay({
     [getSafeViewportInsets]
   );
 
-  useEffect(() => {
+  // Switch the underlying tab before measuring the next spotlight.
+  useLayoutEffect(() => {
     if (!isOpen) {
       setStepIndex(0);
       setIsPositioned(false);
@@ -163,7 +169,7 @@ export function TutorialOverlay({
       frame2 = requestAnimationFrame(() => {
         if (cancelled) return;
         const targetEl = document.querySelector(step.selector);
-        if (targetEl) {
+        if (targetEl?.getClientRects().length) {
           scrollTargetIntoSafeArea(targetEl);
         }
         positionOverlay(stepIndex);

@@ -24,7 +24,7 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { useWorkouts } from '@/hooks/useWorkouts';
-import { formatLocalDate } from '@/lib/calculations';
+import { formatLocalDate, formatWeightDisplay } from '@/lib/calculations';
 import { resolveInitialPlateTarget } from '@/lib/plateCalculator';
 import { clearRealtimeDraft, exportWorkoutsJson, parseWorkoutsJson } from '@/lib/storage';
 import type {
@@ -94,7 +94,7 @@ export function MachoMemoApp() {
   const tutorialReplayModeRef = useRef(false);
 
   const { theme, toggleTheme } = useTheme();
-  const { toasts, showToast, dismissToast } = useToast();
+  const { toasts, showToast, dismissToast, dismissNotice } = useToast();
   const { isOpen: confirmOpen, confirmState, openConfirm, acceptConfirm, cancelConfirm } = useConfirmModal();
   const {
     hydrated,
@@ -144,6 +144,14 @@ export function MachoMemoApp() {
   const isAnyModalOpen =
     detailTarget !== null || settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
   const isBackgroundBlocked = isAnyModalOpen || tutorialOpen;
+
+  useEffect(() => {
+    dismissNotice();
+  }, [activeTab, dismissNotice]);
+
+  useEffect(() => {
+    if (isBackgroundBlocked) dismissNotice();
+  }, [isBackgroundBlocked, confirmOpen, pendingImport, dismissNotice]);
 
   const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
     activeTab,
@@ -227,9 +235,10 @@ export function MachoMemoApp() {
   const changingExercise = exerciseChange !== null;
   useEffect(() => {
     if (!inWorkout) return;
+    dismissNotice();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     document.getElementById('record-heading')?.focus({ preventScroll: true });
-  }, [inWorkout, changingExercise]);
+  }, [inWorkout, changingExercise, dismissNotice]);
 
   useEffect(() => {
     const leftWorkout = prevInWorkoutRef.current && !inWorkout;
@@ -254,28 +263,35 @@ export function MachoMemoApp() {
 
   const handleDeleteHistoryItem = useCallback(
     async (id: string) => {
+      const workout = workouts.find((entry) => entry.id === id);
+      if (!workout) return false;
+      const { date, exerciseName, weight, reps, sets } = workout;
       const ok = await openConfirm({
         title: '記録を削除',
-        message: 'このトレーニング記録を削除しますか？\n削除した記録は元に戻せません。',
+        message: [
+          `${date}　${exerciseName}`,
+          `${formatWeightDisplay(weight)} × ${reps}回 × ${sets}セット`,
+          'この記録を削除しますか？削除した記録は元に戻せません。',
+        ].join('\n'),
         confirmLabel: '削除する',
         cancelLabel: 'キャンセル',
         isDanger: true,
       });
-      if (!ok) return;
-      if (!removeWorkout(id)) return;
+      if (!ok || !removeWorkout(id)) return false;
       if (recordCtrl.editingId === id) {
         recordCtrl.exitEditMode();
       }
       showToast('記録を削除しました', false);
+      return true;
     },
-    [openConfirm, recordCtrl, removeWorkout, showToast]
+    [openConfirm, recordCtrl, removeWorkout, showToast, workouts]
   );
 
   const handleClearAllWorkouts = useCallback(async () => {
     if (workouts.length === 0) return;
     const ok = await openConfirm({
       title: '全データを削除',
-      message: '保存されている全ての記録を削除しますか？（元に戻せません）',
+      message: `保存されている${workouts.length}件のトレーニング記録をすべて削除しますか？\nこの操作は元に戻せません。`,
       confirmLabel: 'すべて削除',
       cancelLabel: 'キャンセル',
       isDanger: true,
@@ -292,6 +308,7 @@ export function MachoMemoApp() {
     setImportStatusBanner(null);
     setSettingsModalOpen(false);
     showToast('全データを削除しました', false);
+    requestAnimationFrame(() => settingsBtnRef.current?.focus());
   }, [clearAll, openConfirm, recordCtrl, showToast, workouts.length]);
 
   const handleExportJson = useCallback(() => {

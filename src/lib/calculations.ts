@@ -1316,6 +1316,7 @@ export function applyPreviousSessionField(
     const val = prevSession.sets[i][field];
     if (val !== undefined && val !== null && String(val).trim() !== '') {
       next[i][field] = String(val);
+      delete next[i].isAutoPrefilled;
     }
   }
   return next;
@@ -1400,6 +1401,10 @@ export function getNextSetInitialValues(
   return { weight: '', reps: '', completed: false };
 }
 
+export function getUnsavedSetNumbers(sets: readonly RealtimeSetRow[]): number[] {
+  return getManualUnfinishedSetIndices(sets).map(index => index + 1);
+}
+
 /**
  * Inherits weight and reps from the immediately preceding set (idx - 1 -> idx).
  */
@@ -1429,7 +1434,7 @@ export function inheritFromPreviousSet(
     curr.reps = prevReps;
     changed = true;
   }
-  if (markAutoPrefilled && wasCompletelyEmpty && changed) {
+  if ((onlyIfEmpty || markAutoPrefilled) && wasCompletelyEmpty && changed) {
     curr.isAutoPrefilled = true;
   }
   return next;

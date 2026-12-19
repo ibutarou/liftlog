@@ -71,7 +71,7 @@ export function AppHeader({
 
         <div className="header-actions">
           <span id="sampleDataBadge" className="sample-badge" hidden={!usingSampleData}>
-            チュートリアル用サンプル
+            サンプル表示中
           </span>
           <button
             ref={settingsBtnRef}

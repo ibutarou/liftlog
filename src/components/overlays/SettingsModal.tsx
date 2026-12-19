@@ -32,6 +32,7 @@ export function SettingsModal({
   importBtnRef,
 }: SettingsModalProps) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -41,6 +42,7 @@ export function SettingsModal({
     isBlocked: isBlockedByChildModal,
     overlayRef,
     dialogRef,
+    scrollContainerRef: scrollRef,
     initialFocusRef: closeBtnRef,
     onEscape: onClose,
   });
@@ -58,7 +60,7 @@ export function SettingsModal({
       {...(isBlockedByChildModal ? { inert: true as unknown as boolean } : {})}
     >
       <div className="modal-backdrop" data-close-settings-modal onClick={onClose} />
-      <div ref={dialogRef} className="modal-dialog settings-modal-dialog">
+      <div ref={dialogRef} className="modal-dialog framed-modal settings-modal-dialog">
         <div className="modal-header">
           <div>
             <h2 id="settingsModalTitle" className="modal-title">
@@ -78,130 +80,132 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="import-summary-box">
-          <div className="import-summary-stat">
-            <span className="import-summary-label">保存中の記録</span>
-            <strong className="import-summary-value">{workoutCount} 件</strong>
-          </div>
-        </div>
-
-        <div className="modal-section">
-          <span className="modal-section-label">バックアップ・復元（JSON）</span>
-          <div className="settings-action-list">
-            <div className="settings-action-item">
-              <div className="settings-action-info">
-                <div className="settings-action-title">JSON出力</div>
-                <p className="settings-action-desc">
-                  記録・よく使う種目・タイマー設定をJSONファイルに保存します。
-                </p>
-              </div>
-              <button type="button" id="exportJsonBtn" className="btn-secondary-sm" onClick={onExportJson}>
-                JSON出力
-              </button>
-            </div>
-
-            <div className="settings-action-item">
-              <div className="settings-action-info">
-                <div className="settings-action-title">JSONを読み込む</div>
-                <p className="settings-action-desc">
-                  バックアップJSONから記録を追加または上書き復元します。
-                </p>
-              </div>
-              <button
-                ref={importBtnRef}
-                type="button"
-                id="importJsonBtn"
-                className="btn-secondary-sm"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                JSONを読み込む
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                id="importJsonFileInput"
-                accept=".json,application/json"
-                hidden
-                onChange={(ev) => {
-                  const file = ev.target.files?.[0];
-                  ev.target.value = '';
-                  if (file) {
-                    onSelectImportFile(file);
-                  }
-                }}
-              />
+        <div ref={scrollRef} className="modal-body-scroll">
+          <div className="import-summary-box">
+            <div className="import-summary-stat">
+              <span className="import-summary-label">保存中の記録</span>
+              <strong className="import-summary-value">{workoutCount} 件</strong>
             </div>
           </div>
 
-          <div
-            id="settingsImportStatus"
-            className={`import-status-banner${importStatusBanner ? ` is-${importStatusBanner.level}` : ''}`}
-            role="status"
-            aria-live="polite"
-            hidden={!importStatusBanner}
-          >
-            {importStatusBanner ? (
-              <>
-                <div className="import-status-content">
-                  <div className="import-status-title">{importStatusBanner.title}</div>
-                  {importStatusBanner.details ? (
-                    <div className="import-status-details">{importStatusBanner.details}</div>
-                  ) : null}
+          <div className="modal-section">
+            <span className="modal-section-label">バックアップ・復元（JSON）</span>
+            <div className="settings-action-list">
+              <div className="settings-action-item">
+                <div className="settings-action-info">
+                  <div className="settings-action-title">JSON出力</div>
+                  <p className="settings-action-desc">
+                    記録・よく使う種目・タイマー設定をJSONファイルに保存します。
+                  </p>
+                </div>
+                <button type="button" id="exportJsonBtn" className="btn-secondary-sm" onClick={onExportJson}>
+                  JSON出力
+                </button>
+              </div>
+
+              <div className="settings-action-item">
+                <div className="settings-action-info">
+                  <div className="settings-action-title">JSONを読み込む</div>
+                  <p className="settings-action-desc">
+                    バックアップJSONから記録を追加または上書き復元します。
+                  </p>
+                </div>
+                <button
+                  ref={importBtnRef}
+                  type="button"
+                  id="importJsonBtn"
+                  className="btn-secondary-sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  JSONを読み込む
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  id="importJsonFileInput"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={(ev) => {
+                    const file = ev.target.files?.[0];
+                    ev.target.value = '';
+                    if (file) {
+                      onSelectImportFile(file);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              id="settingsImportStatus"
+              className={`import-status-banner${importStatusBanner ? ` is-${importStatusBanner.level}` : ''}`}
+              role="status"
+              aria-live="polite"
+              hidden={!importStatusBanner}
+            >
+              {importStatusBanner ? (
+                <>
+                  <div className="import-status-content">
+                    <div className="import-status-title">{importStatusBanner.title}</div>
+                    {importStatusBanner.details ? (
+                      <div className="import-status-details">{importStatusBanner.details}</div>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="import-status-close"
+                    data-dismiss-import-status
+                    aria-label="通知を閉じる"
+                    onClick={onDismissImportStatus}
+                  >
+                    ×
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="modal-section">
+            <span className="modal-section-label">ヘルプ・ガイド</span>
+            <div className="settings-action-list">
+              <div className="settings-action-item">
+                <div className="settings-action-info">
+                  <div className="settings-action-title">使い方チュートリアル</div>
+                  <p className="settings-action-desc">
+                    記録・成長グラフ・部位バランス・履歴の使い方をステップ形式で再確認できます。
+                  </p>
                 </div>
                 <button
                   type="button"
-                  className="import-status-close"
-                  data-dismiss-import-status
-                  aria-label="通知を閉じる"
-                  onClick={onDismissImportStatus}
+                  id="replayTutorialBtn"
+                  className="btn-secondary-sm"
+                  onClick={onReplayTutorial}
                 >
-                  ×
+                  チュートリアルを見る
                 </button>
-              </>
-            ) : null}
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div className="modal-section">
-          <span className="modal-section-label">ヘルプ・ガイド</span>
-          <div className="settings-action-list">
-            <div className="settings-action-item">
+          <div className="modal-section settings-danger-section">
+            <span className="modal-section-label">データの初期化</span>
+            <div className="settings-action-item is-danger">
               <div className="settings-action-info">
-                <div className="settings-action-title">使い方チュートリアル</div>
+                <div className="settings-action-title">全データを削除</div>
                 <p className="settings-action-desc">
-                  記録・成長グラフ・部位バランス・履歴の使い方をステップ形式で再確認できます。
+                  保存されているすべてのトレーニング記録を削除します（元に戻せません）。
                 </p>
               </div>
               <button
                 type="button"
-                id="replayTutorialBtn"
-                className="btn-secondary-sm"
-                onClick={onReplayTutorial}
+                id="clearAllBtn"
+                className="btn-danger-sm"
+                disabled={workoutCount === 0}
+                onClick={onClearAll}
               >
-                チュートリアルを見る
+                全データを削除
               </button>
             </div>
-          </div>
-        </div>
-
-        <div className="modal-section settings-danger-section">
-          <span className="modal-section-label">データの初期化</span>
-          <div className="settings-action-item is-danger">
-            <div className="settings-action-info">
-              <div className="settings-action-title">全データを削除</div>
-              <p className="settings-action-desc">
-                保存されているすべてのトレーニング記録を削除します（元に戻せません）。
-              </p>
-            </div>
-            <button
-              type="button"
-              id="clearAllBtn"
-              className="btn-danger-sm"
-              disabled={workoutCount === 0}
-              onClick={onClearAll}
-            >
-              全データを削除
-            </button>
           </div>
         </div>
 

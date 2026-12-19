@@ -130,9 +130,8 @@ export function PlateCalculatorModal({
       hidden={!isOpen}
     >
       <div className="modal-backdrop" data-close-plate-modal onClick={onClose} />
-      <div ref={dialogRef} className="modal-dialog plate-modal-dialog">
-        <div ref={scrollRef} className="plate-modal-scroll">
-          <div className="modal-header">
+      <div ref={dialogRef} className="modal-dialog framed-modal plate-modal-dialog">
+        <div className="modal-header">
           <div>
             <div className="plate-title-row">
               <span className="plate-title-icon" aria-hidden="true">
@@ -157,253 +156,258 @@ export function PlateCalculatorModal({
           </button>
         </div>
 
-        <div className="plate-weight-section">
-          <div className="plate-weight-label-row">
-            <label htmlFor="plateCalcWeightInput" className="modal-section-label">
-              目標重量（両側＋バー合計）
-            </label>
-            <span className="plate-unit-note">2.5kg刻みで微調整可</span>
-          </div>
-
-          <div className="plate-weight-stepper">
-            <button
-              type="button"
-              className="plate-step-btn"
-              data-plate-step="-2.5"
-              aria-label="目標重量を2.5kg減らす"
-              onClick={() => handleStep(-2.5)}
-            >
-              −2.5
-            </button>
-            <div className="plate-weight-input-wrap">
-              <input
-                id="plateCalcWeightInput"
-                type="number"
-                inputMode="decimal"
-                step="0.5"
-                min="0"
-                className="plate-weight-input"
-                value={weightInput}
-                placeholder="0"
-                aria-label="目標重量 (kg)"
-                onChange={(ev) => setWeightInput(ev.target.value)}
-              />
-              <span className="plate-weight-unit">kg</span>
+        <div ref={scrollRef} className="plate-modal-scroll">
+          <div className="plate-weight-section">
+            <div className="plate-weight-label-row">
+              <label htmlFor="plateCalcWeightInput" className="modal-section-label">
+                目標重量（両側＋バー合計）
+              </label>
+              <span className="plate-unit-note">2.5kg刻みで微調整可</span>
             </div>
-            <button
-              type="button"
-              className="plate-step-btn"
-              data-plate-step="2.5"
-              aria-label="目標重量を2.5kg増やす"
-              onClick={() => handleStep(2.5)}
-            >
-              ＋2.5
-            </button>
-          </div>
 
-          <div className="plate-quick-adjust-row">
-            {[-10, -5, 5, 10].map((delta) => (
+            <div className="plate-weight-stepper">
               <button
-                key={delta}
                 type="button"
-                className="plate-quick-btn"
-                data-plate-quick={delta}
-                onClick={() => handleStep(delta)}
+                className="plate-step-btn"
+                data-plate-step="-2.5"
+                aria-label="目標重量を2.5kg減らす"
+                onClick={() => handleStep(-2.5)}
               >
-                {delta > 0 ? `＋${delta}kg` : `−${Math.abs(delta)}kg`}
+                −2.5
               </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="plate-result-card" aria-live="polite">
-          <div className="plate-result-metrics">
-            <div className="plate-metric-item">
-              <span className="plate-metric-label">バー</span>
-              <strong className="plate-metric-val">{formatPlateWeight(result.barWeightKg)}kg</strong>
-            </div>
-            <div className="plate-metric-item is-highlight">
-              <span className="plate-metric-label">片側プレート</span>
-              <strong className="plate-metric-val">
-                {result.status === 'zero_or_negative'
-                  ? '0kg'
-                  : `${formatPlateWeight(result.perSidePlateKg)}kg`}
-              </strong>
-            </div>
-            <div className="plate-metric-item">
-              <span className="plate-metric-label">構成合計</span>
-              <strong className="plate-metric-val" data-plate-achieved-total>
-                {result.status === 'zero_or_negative'
-                  ? '—'
-                  : `${formatPlateWeight(result.achievedTotalKg)}kg`}
-              </strong>
-            </div>
-          </div>
-
-          <div className="plate-barbell-diagram" aria-label="片側バーベルのプレート配置イメージ">
-            <div className="plate-barbell-sleeve">
-              <div className="plate-bar-shaft">
-                <span>BAR {formatPlateWeight(prefs.barWeightKg)}kg</span>
+              <div className="plate-weight-input-wrap">
+                <input
+                  id="plateCalcWeightInput"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.5"
+                  min="0"
+                  className="plate-weight-input"
+                  value={weightInput}
+                  placeholder="0"
+                  aria-label="目標重量 (kg)"
+                  onChange={(ev) => setWeightInput(ev.target.value)}
+                />
+                <span className="plate-weight-unit">kg</span>
               </div>
-              <div className="plate-bar-collar" aria-hidden="true" />
-              {visualDiscs.discs.length === 0 ? (
-                <span className="plate-bar-empty-slot">プレートなし</span>
-              ) : (
-                <div className="plate-discs-stack">
-                  {visualDiscs.discs.map((disc) => (
+              <button
+                type="button"
+                className="plate-step-btn"
+                data-plate-step="2.5"
+                aria-label="目標重量を2.5kg増やす"
+                onClick={() => handleStep(2.5)}
+              >
+                ＋2.5
+              </button>
+            </div>
+
+            <div className="plate-quick-adjust-row">
+              {[-10, -5, 5, 10].map((delta) => (
+                <button
+                  key={delta}
+                  type="button"
+                  className="plate-quick-btn"
+                  data-plate-quick={delta}
+                  onClick={() => handleStep(delta)}
+                >
+                  {delta > 0 ? `＋${delta}kg` : `−${Math.abs(delta)}kg`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="plate-result-card" aria-live="polite">
+            <div className="plate-result-metrics">
+              <div className="plate-metric-item">
+                <span className="plate-metric-label">バー</span>
+                <strong className="plate-metric-val">{formatPlateWeight(result.barWeightKg)}kg</strong>
+              </div>
+              <div className="plate-metric-item is-highlight">
+                <span className="plate-metric-label">片側プレート</span>
+                <strong className="plate-metric-val">
+                  {result.status === 'zero_or_negative'
+                    ? '0kg'
+                    : `${formatPlateWeight(result.perSidePlateKg)}kg`}
+                </strong>
+              </div>
+              <div className="plate-metric-item">
+                <span className="plate-metric-label">構成合計</span>
+                <strong className="plate-metric-val" data-plate-achieved-total>
+                  {result.status === 'zero_or_negative'
+                    ? '—'
+                    : `${formatPlateWeight(result.achievedTotalKg)}kg`}
+                </strong>
+              </div>
+            </div>
+
+            <div className="plate-barbell-diagram" aria-label="片側バーベルのプレート配置イメージ">
+              <div className="plate-barbell-sleeve">
+                <div className="plate-bar-shaft">
+                  <span>BAR {formatPlateWeight(prefs.barWeightKg)}kg</span>
+                </div>
+                <div className="plate-bar-collar" aria-hidden="true" />
+                {visualDiscs.discs.length === 0 ? (
+                  <span className="plate-bar-empty-slot">プレートなし</span>
+                ) : (
+                  <div className="plate-discs-stack">
+                    {visualDiscs.discs.map((disc) => (
+                      <span
+                        key={disc.key}
+                        className={`plate-disc ${getPlateVariantClass(disc.weightKg)}`}
+                        title={`${formatPlateWeight(disc.weightKg)}kg プレート`}
+                      >
+                        {formatPlateWeight(disc.weightKg)}
+                      </span>
+                    ))}
+                    {visualDiscs.overflowCount > 0 ? (
+                      <span className="plate-disc-overflow">+{visualDiscs.overflowCount}</span>
+                    ) : null}
+                  </div>
+                )}
+                <div className="plate-bar-tip" aria-hidden="true" />
+              </div>
+            </div>
+
+            {result.plates.length > 0 ? (
+              <div className="plate-badge-section">
+                <span className="plate-badge-heading">片側あたり（重い順）</span>
+                <div className="plate-badge-list" data-plate-badge-list>
+                  {result.plates.map((item) => (
                     <span
-                      key={disc.key}
-                      className={`plate-disc ${getPlateVariantClass(disc.weightKg)}`}
-                      title={`${formatPlateWeight(disc.weightKg)}kg プレート`}
+                      key={item.weightKg}
+                      className={`plate-badge ${getPlateVariantClass(item.weightKg)}`}
                     >
-                      {formatPlateWeight(disc.weightKg)}
+                      <span className="plate-badge-weight">{formatPlateWeight(item.weightKg)}kg</span>
+                      <span className="plate-badge-count">×{item.count}</span>
                     </span>
                   ))}
-                  {visualDiscs.overflowCount > 0 ? (
-                    <span className="plate-disc-overflow">+{visualDiscs.overflowCount}</span>
-                  ) : null}
                 </div>
-              )}
-              <div className="plate-bar-tip" aria-hidden="true" />
-            </div>
-          </div>
-
-          {result.plates.length > 0 ? (
-            <div className="plate-badge-section">
-              <span className="plate-badge-heading">片側あたり（重い順）</span>
-              <div className="plate-badge-list" data-plate-badge-list>
-                {result.plates.map((item) => (
-                  <span
-                    key={item.weightKg}
-                    className={`plate-badge ${getPlateVariantClass(item.weightKg)}`}
-                  >
-                    <span className="plate-badge-weight">{formatPlateWeight(item.weightKg)}kg</span>
-                    <span className="plate-badge-count">×{item.count}</span>
-                  </span>
-                ))}
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          {result.status === 'zero_or_negative' ? (
-            <div className="plate-notice is-info" data-plate-notice="zero_or_negative">
-              <p className="plate-notice-text">
-                {isInputEmpty
-                  ? '目標重量を入力すると、片側に付けるプレート枚数を自動計算します。'
-                  : '0kg以下のためプレートは不要です（自重または未設定）。'}
-              </p>
-            </div>
-          ) : null}
-
-          {result.status === 'below_bar' ? (
-            <div className="plate-notice is-info" data-plate-notice="below_bar">
-              <p className="plate-notice-text">
-                目標重量（{formatPlateWeight(result.targetWeightKg)}kg）はバー重量（
-                {formatPlateWeight(result.barWeightKg)}kg）より軽いためプレート不要です。
-              </p>
-              <p className="plate-notice-sub">
-                軽量バー（15kg・10kg）やプレートロード式マシン（0kg）は下のプリセットから切り替えできます。
-              </p>
-            </div>
-          ) : null}
-
-          {result.status === 'bar_only' ? (
-            <div className="plate-notice is-success" data-plate-notice="bar_only">
-              <p className="plate-notice-text">
-                バー重量（{formatPlateWeight(result.barWeightKg)}kg）のみで目標重量と一致するためプレート不要です。
-              </p>
-            </div>
-          ) : null}
-
-          {result.status === 'no_plates_enabled' ? (
-            <div className="plate-notice is-warning" data-plate-notice="no_plates_enabled">
-              <p className="plate-notice-text">
-                使用プレートが選択されていません。下の一覧からプレートを1つ以上ONにしてください。
-              </p>
-            </div>
-          ) : null}
-
-          {result.status === 'approximate' ? (
-            <div className="plate-notice is-warning" data-plate-notice="approximate">
-              <div className="plate-notice-body">
+            {result.status === 'zero_or_negative' ? (
+              <div className="plate-notice is-info" data-plate-notice="zero_or_negative">
                 <p className="plate-notice-text">
-                  使用プレートで割り切れないため、最も近い組み合わせを表示しています。
+                  {isInputEmpty
+                    ? '目標重量を入力すると、片側に付けるプレート枚数を自動計算します。'
+                    : '0kg以下のためプレートは不要です（自重または未設定）。'}
+                </p>
+              </div>
+            ) : null}
+
+            {result.status === 'below_bar' ? (
+              <div className="plate-notice is-info" data-plate-notice="below_bar">
+                <p className="plate-notice-text">
+                  目標重量（{formatPlateWeight(result.targetWeightKg)}kg）はバー重量（
+                  {formatPlateWeight(result.barWeightKg)}kg）より軽いためプレート不要です。
                 </p>
                 <p className="plate-notice-sub">
-                  {result.shortfallKg > 0
-                    ? `最も近い構成：合計 ${formatPlateWeight(result.achievedTotalKg)}kg / 残り ${formatPlateWeight(result.shortfallKg)}kg 不足`
-                    : `最も近い構成：合計 ${formatPlateWeight(result.achievedTotalKg)}kg / ＋${formatPlateWeight(result.excessKg)}kg 超過`}
+                  軽量バー（15kg・10kg）やプレートロード式マシン（0kg）は下のプリセットから切り替えできます。
                 </p>
               </div>
-              <button
-                type="button"
-                className="plate-snap-btn"
-                data-plate-snap
-                onClick={handleSnapToAchieved}
-              >
-                {formatPlateWeight(result.achievedTotalKg)}kg に合わせる
-              </button>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
 
-        <div className="modal-section">
-          <span className="modal-section-label">バー重量プリセット</span>
-          <div className="plate-bar-presets" role="group" aria-label="バー重量プリセット">
-            {PLATE_CONFIG.barWeightPresets.map((preset) => {
-              const active = toCentiKg(prefs.barWeightKg) === toCentiKg(preset.weightKg);
-              return (
+            {result.status === 'bar_only' ? (
+              <div className="plate-notice is-success" data-plate-notice="bar_only">
+                <p className="plate-notice-text">
+                  バー重量（{formatPlateWeight(result.barWeightKg)}kg）のみで目標重量と一致するためプレート不要です。
+                </p>
+              </div>
+            ) : null}
+
+            {result.status === 'no_plates_enabled' ? (
+              <div className="plate-notice is-warning" data-plate-notice="no_plates_enabled">
+                <p className="plate-notice-text">
+                  使用プレートが選択されていません。下の一覧からプレートを1つ以上ONにしてください。
+                </p>
+              </div>
+            ) : null}
+
+            {result.status === 'approximate' ? (
+              <div className="plate-notice is-warning" data-plate-notice="approximate">
+                <div className="plate-notice-body">
+                  <p className="plate-notice-text">
+                    使用プレートで割り切れないため、最も近い組み合わせを表示しています。
+                  </p>
+                  <p className="plate-notice-sub">
+                    {result.shortfallKg > 0
+                      ? `最も近い構成：合計 ${formatPlateWeight(result.achievedTotalKg)}kg / 残り ${formatPlateWeight(result.shortfallKg)}kg 不足`
+                      : `最も近い構成：合計 ${formatPlateWeight(result.achievedTotalKg)}kg / ＋${formatPlateWeight(result.excessKg)}kg 超過`}
+                  </p>
+                </div>
                 <button
-                  key={preset.weightKg}
                   type="button"
-                  className={`plate-bar-btn${active ? ' is-active' : ''}`}
-                  data-bar-preset={preset.weightKg}
-                  aria-pressed={active}
-                  onClick={() => onChangeBarWeight(preset.weightKg)}
+                  className="plate-snap-btn"
+                  data-plate-snap
+                  onClick={handleSnapToAchieved}
                 >
-                  <span className="plate-bar-btn-weight">{preset.label}</span>
-                  <span className="plate-bar-btn-desc">{preset.desc}</span>
+                  {formatPlateWeight(result.achievedTotalKg)}kg に合わせる
                 </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="modal-section">
-          <div className="modal-section-head">
-            <span className="modal-section-label">使用するプレート（ON/OFF）</span>
-            {!isDefaultPlates ? (
-              <button
-                type="button"
-                className="preset-edit-toggle"
-                data-reset-plate-prefs
-                onClick={onResetPlatePrefs}
-              >
-                初期値に戻す
-              </button>
+              </div>
             ) : null}
           </div>
-          <div className="plate-toggle-list" role="group" aria-label="使用するプレート">
-            {PLATE_CONFIG.allPlateWeightsKg.map((weightKg) => {
-              const enabled = enabledPlateSet.has(toCentiKg(weightKg));
-              const isOnlyLeft = enabled && prefs.enabledPlatesKg.length <= 1;
-              return (
-                <button
-                  key={weightKg}
-                  type="button"
-                  className={`plate-toggle-chip${enabled ? ' is-enabled' : ''}`}
-                  data-plate-toggle={weightKg}
-                  aria-pressed={enabled}
-                  disabled={isOnlyLeft}
-                  title={isOnlyLeft ? '最低1種類のプレートを有効にしておく必要があります' : undefined}
-                  onClick={() => onTogglePlate(weightKg)}
-                >
-                  <span className={`plate-toggle-dot ${getPlateVariantClass(weightKg)}`} aria-hidden="true" />
-                  <span>{formatPlateWeight(weightKg)}kg</span>
-                </button>
-              );
-            })}
-          </div>
+
+          <details className="plate-preferences" key={String(isOpen)}>
+            <summary>バー重量・使用プレートの設定</summary>
+            <div className="modal-section">
+              <span className="modal-section-label">バー重量プリセット</span>
+              <div className="plate-bar-presets" role="group" aria-label="バー重量プリセット">
+                {PLATE_CONFIG.barWeightPresets.map((preset) => {
+                  const active = toCentiKg(prefs.barWeightKg) === toCentiKg(preset.weightKg);
+                  return (
+                    <button
+                      key={preset.weightKg}
+                      type="button"
+                      className={`plate-bar-btn${active ? ' is-active' : ''}`}
+                      data-bar-preset={preset.weightKg}
+                      aria-pressed={active}
+                      onClick={() => onChangeBarWeight(preset.weightKg)}
+                    >
+                      <span className="plate-bar-btn-weight">{preset.label}</span>
+                      <span className="plate-bar-btn-desc">{preset.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="modal-section">
+              <div className="modal-section-head">
+                <span className="modal-section-label">使用するプレート（ON/OFF）</span>
+                {!isDefaultPlates ? (
+                  <button
+                    type="button"
+                    className="preset-edit-toggle"
+                    data-reset-plate-prefs
+                    onClick={onResetPlatePrefs}
+                  >
+                    初期値に戻す
+                  </button>
+                ) : null}
+              </div>
+              <div className="plate-toggle-list" role="group" aria-label="使用するプレート">
+                {PLATE_CONFIG.allPlateWeightsKg.map((weightKg) => {
+                  const enabled = enabledPlateSet.has(toCentiKg(weightKg));
+                  const isOnlyLeft = enabled && prefs.enabledPlatesKg.length <= 1;
+                  return (
+                    <button
+                      key={weightKg}
+                      type="button"
+                      className={`plate-toggle-chip${enabled ? ' is-enabled' : ''}`}
+                      data-plate-toggle={weightKg}
+                      aria-pressed={enabled}
+                      disabled={isOnlyLeft}
+                      title={isOnlyLeft ? '最低1種類のプレートを有効にしておく必要があります' : undefined}
+                      onClick={() => onTogglePlate(weightKg)}
+                    >
+                      <span className={`plate-toggle-dot ${getPlateVariantClass(weightKg)}`} aria-hidden="true" />
+                      <span>{formatPlateWeight(weightKg)}kg</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </details>
         </div>
 
         <div className="modal-footer">
@@ -417,9 +421,8 @@ export function PlateCalculatorModal({
             disabled={!isValidNonNegative}
             onClick={handleApply}
           >
-            SET {targetSetIndex + 1} に反映
+            セット{targetSetIndex + 1}に{isValidNonNegative ? `${formatPlateWeight(parsedInput)}kgを` : ''}反映
           </button>
-        </div>
         </div>
       </div>
     </div>

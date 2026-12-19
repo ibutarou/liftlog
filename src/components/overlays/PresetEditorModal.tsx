@@ -30,6 +30,7 @@ export function PresetEditorModal({
   const [modalPart, setModalPart] = useState<BodyPartId>(initialBodyPart);
   const [newName, setNewName] = useState('');
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -44,7 +45,7 @@ export function PresetEditorModal({
     isOpen,
     overlayRef,
     dialogRef,
-    scrollContainerRef: dialogRef,
+    scrollContainerRef: scrollRef,
     initialFocusRef: inputRef,
     touchInitialFocusRef: closeRef,
     onEscape: onClose,
@@ -93,7 +94,7 @@ export function PresetEditorModal({
       hidden={!isOpen}
     >
       <div className="modal-backdrop" data-close-preset-modal onClick={onClose} />
-      <div ref={dialogRef} className="modal-dialog">
+      <div ref={dialogRef} className="modal-dialog framed-modal">
         <div className="modal-header">
           <div>
             <h2 id="presetModalTitle" className="modal-title">
@@ -115,107 +116,109 @@ export function PresetEditorModal({
           </button>
         </div>
 
-        <div id="presetModalPartTabs" className="modal-part-tabs" role="tablist" aria-label="編集する部位を選択">
-          {BODY_PARTS.map((part) => {
-            const selected = part.id === targetPart;
-            return (
-              <button
-                key={part.id}
-                type="button"
-                className={`part-pill${selected ? ' is-selected' : ''}`}
-                data-modal-part={part.id}
-                role="tab"
-                aria-selected={selected}
-                style={{ '--part-color': part.color } as React.CSSProperties}
-                onClick={() => setModalPart(part.id)}
-              >
-                <span className="part-dot" style={{ background: part.color }} />
-                <span>{part.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="modal-section">
-          <div className="modal-section-head">
-            <span id="presetModalPartLabel" className="modal-section-label">
-              表示中の種目（{partObj.label}）
-            </span>
-            <span id="presetModalCount" className="muted-badge">
-              {currentPresets.length} 件
-            </span>
-          </div>
-          <div id="presetModalChips" className="preset-chips modal-chips-box">
-            {currentPresets.length === 0 ? (
-              <span className="preset-empty-hint">表示中の種目はありません。下の欄から追加してください。</span>
-            ) : (
-              currentPresets.map((name) => (
+        <div ref={scrollRef} className="modal-body-scroll">
+          <div id="presetModalPartTabs" className="modal-part-tabs" role="tablist" aria-label="編集する部位を選択">
+            {BODY_PARTS.map((part) => {
+              const selected = part.id === targetPart;
+              return (
                 <button
-                  key={name}
+                  key={part.id}
                   type="button"
-                  className="chip-btn is-editable"
-                  data-remove-preset={name}
-                  title={name}
-                  aria-label={`${name}をショートカットから削除`}
-                  onClick={() => onRemovePreset(targetPart, name)}
+                  className={`part-pill${selected ? ' is-selected' : ''}`}
+                  data-modal-part={part.id}
+                  role="tab"
+                  aria-selected={selected}
+                  style={{ '--part-color': part.color } as React.CSSProperties}
+                  onClick={() => setModalPart(part.id)}
                 >
-                  <span className="chip-label">{name}</span>
-                  <span className="chip-remove-icon" aria-hidden="true">
-                    ×
-                  </span>
+                  <span className="part-dot" style={{ background: part.color }} />
+                  <span>{part.label}</span>
                 </button>
-              ))
-            )}
+              );
+            })}
           </div>
-        </div>
 
-        <div className="modal-section">
-          <label htmlFor="newPresetInput" className="modal-section-label">
-            種目を追加
-          </label>
-          <div className="preset-add-row" data-modal-focus-row>
-            <input
-              ref={inputRef}
-              id="newPresetInput"
-              type="text"
-              className="field-input preset-add-input"
-              placeholder="追加したい種目名を入力"
-              maxLength={40}
-              value={newName}
-              onChange={(ev) => setNewName(ev.target.value)}
-              onKeyDown={(ev) => {
-                if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) {
-                  ev.preventDefault();
-                  submitAdd(newName);
-                }
-              }}
-            />
-            <button type="button" id="addPresetBtn" className="btn-primary-sm" onClick={() => submitAdd(newName)}>
-              追加
-            </button>
-          </div>
-        </div>
-
-        <div id="presetFromHistoryRow" className="preset-from-history" hidden={historyCandidates.length === 0}>
-          {historyCandidates.length > 0 ? (
-            <>
-              <span className="preset-from-history-label">履歴から追加：</span>
-              <div className="preset-from-history-chips">
-                {historyCandidates.map((name) => (
+          <div className="modal-section">
+            <div className="modal-section-head">
+              <span id="presetModalPartLabel" className="modal-section-label">
+                表示中の種目（{partObj.label}）
+              </span>
+              <span id="presetModalCount" className="muted-badge">
+                {currentPresets.length} 件
+              </span>
+            </div>
+            <div id="presetModalChips" className="preset-chips modal-chips-box">
+              {currentPresets.length === 0 ? (
+                <span className="preset-empty-hint">表示中の種目はありません。下の欄から追加してください。</span>
+              ) : (
+                currentPresets.map((name) => (
                   <button
                     key={name}
                     type="button"
-                    className="chip-btn is-suggestion"
-                    data-add-history-preset={name}
+                    className="chip-btn is-editable"
+                    data-remove-preset={name}
                     title={name}
-                    onClick={() => onAddPreset(targetPart, name)}
+                    aria-label={`${name}をショートカットから削除`}
+                    onClick={() => onRemovePreset(targetPart, name)}
                   >
-                    ＋ {name}
+                    <span className="chip-label">{name}</span>
+                    <span className="chip-remove-icon" aria-hidden="true">
+                      ×
+                    </span>
                   </button>
-                ))}
-              </div>
-            </>
-          ) : null}
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="modal-section">
+            <label htmlFor="newPresetInput" className="modal-section-label">
+              種目を追加
+            </label>
+            <div className="preset-add-row" data-modal-focus-row>
+              <input
+                ref={inputRef}
+                id="newPresetInput"
+                type="text"
+                className="field-input preset-add-input"
+                placeholder="追加したい種目名を入力"
+                maxLength={40}
+                value={newName}
+                onChange={(ev) => setNewName(ev.target.value)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' && !ev.nativeEvent.isComposing) {
+                    ev.preventDefault();
+                    submitAdd(newName);
+                  }
+                }}
+              />
+              <button type="button" id="addPresetBtn" className="btn-primary-sm" onClick={() => submitAdd(newName)}>
+                追加
+              </button>
+            </div>
+          </div>
+
+          <div id="presetFromHistoryRow" className="preset-from-history" hidden={historyCandidates.length === 0}>
+            {historyCandidates.length > 0 ? (
+              <>
+                <span className="preset-from-history-label">履歴から追加：</span>
+                <div className="preset-from-history-chips">
+                  {historyCandidates.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className="chip-btn is-suggestion"
+                      data-add-history-preset={name}
+                      title={name}
+                      onClick={() => onAddPreset(targetPart, name)}
+                    >
+                      ＋ {name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
         </div>
 
         <div className="modal-footer">

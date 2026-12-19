@@ -248,7 +248,7 @@ export function ExerciseCombobox({
           aria-expanded={isOpen}
           aria-controls={listboxId}
           aria-activedescendant={activeOptionId}
-          placeholder="例：ベンチプレス（入力・候補から選択）"
+          placeholder="例：ベンチプレス"
           autoComplete="off"
           enterKeyHint={submitLabel ? 'go' : 'done'}
           required

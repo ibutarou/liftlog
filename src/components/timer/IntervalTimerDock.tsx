@@ -100,6 +100,19 @@ export function IntervalTimerDock({
         aria-hidden={inert ? true : undefined}
         {...(inert ? { inert: true as unknown as boolean } : {})}
       >
+        <div className="timer-input-row">
+          <span className="timer-status-dot" aria-hidden="true" />
+          <span className="timer-display">{isFinished ? '終了' : formatTimerSeconds(remSec)}</span>
+          <button
+            type="button"
+            className="timer-btn-primary"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onToggleRunning}
+          >
+            {isRunning ? <PauseIcon /> : <PlayIcon />}
+            {isRunning ? '一時停止' : timer.status === 'paused' ? '再開' : '開始'}
+          </button>
+        </div>
         {isCompact ? (
           <button
             type="button"

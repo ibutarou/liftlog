@@ -26,13 +26,13 @@ export function ConfirmModal({
 }: ConfirmModalProps) {
   const modalRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const okBtnRef = useRef<HTMLButtonElement | null>(null);
+  const initialFocusRef = useRef<HTMLButtonElement | null>(null);
 
   useModalBehavior({
     isOpen,
     overlayRef: modalRef,
     dialogRef,
-    initialFocusRef: okBtnRef,
+    initialFocusRef,
     onEscape: onCancel,
   });
 
@@ -44,6 +44,7 @@ export function ConfirmModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirmModalTitle"
+      aria-describedby="confirmModalMessage"
       hidden={!isOpen}
     >
       <div className="modal-backdrop" data-close-confirm-modal onClick={onCancel} />
@@ -66,11 +67,17 @@ export function ConfirmModal({
           {message}
         </p>
         <div className="modal-footer">
-          <button type="button" id="cancelConfirmModalBtn" className="btn-ghost-sm" onClick={onCancel}>
+          <button
+            ref={isDanger ? initialFocusRef : undefined}
+            type="button"
+            id="cancelConfirmModalBtn"
+            className="btn-ghost-sm"
+            onClick={onCancel}
+          >
             {cancelLabel}
           </button>
           <button
-            ref={okBtnRef}
+            ref={isDanger ? undefined : initialFocusRef}
             type="button"
             id="okConfirmModalBtn"
             className={isDanger ? 'btn-danger-sm' : 'btn-primary-sm'}
