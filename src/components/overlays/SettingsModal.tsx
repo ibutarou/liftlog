@@ -8,6 +8,8 @@ interface SettingsModalProps {
   isOpen: boolean;
   isBlockedByChildModal?: boolean;
   workoutCount: number;
+  timerAutoStart: boolean;
+  onToggleTimerAutoStart: () => void;
   importStatusBanner: ImportStatusBannerState | null;
   onDismissImportStatus: () => void;
   onClose: () => void;
@@ -22,6 +24,8 @@ export function SettingsModal({
   isOpen,
   isBlockedByChildModal = false,
   workoutCount,
+  timerAutoStart,
+  onToggleTimerAutoStart,
   importStatusBanner,
   onDismissImportStatus,
   onClose,
@@ -62,12 +66,9 @@ export function SettingsModal({
       <div className="modal-backdrop" data-close-settings-modal onClick={onClose} />
       <div ref={dialogRef} className="modal-dialog framed-modal settings-modal-dialog">
         <div className="modal-header">
-          <div>
-            <h2 id="settingsModalTitle" className="modal-title">
-              設定・データ管理
-            </h2>
-            <p className="modal-subtitle">データのバックアップ・復元や初期化を行えます。</p>
-          </div>
+          <h2 id="settingsModalTitle" className="modal-title">
+            設定・データ管理
+          </h2>
           <button
             ref={closeBtnRef}
             type="button"
@@ -89,26 +90,46 @@ export function SettingsModal({
           </div>
 
           <div className="modal-section">
+            <span className="modal-section-label">トレーニング設定</span>
+            <div className="settings-action-list">
+              <div className="settings-action-item">
+                <div className="settings-action-info">
+                  <div className="settings-action-title">完了時にタイマー自動開始</div>
+                  <p className="settings-action-desc">
+                    セット完了（✓）を押すとインターバルタイマーを自動で開始します。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id="settingsAutoTimerToggle"
+                  className={`rt-auto-timer-btn${timerAutoStart ? ' is-on' : ''}`}
+                  role="switch"
+                  aria-checked={timerAutoStart}
+                  onClick={onToggleTimerAutoStart}
+                >
+                  <span className="rt-switch-pill">{timerAutoStart ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="modal-section">
             <span className="modal-section-label">バックアップ・復元（JSON）</span>
             <div className="settings-action-list">
               <div className="settings-action-item">
                 <div className="settings-action-info">
                   <div className="settings-action-title">JSON出力</div>
-                  <p className="settings-action-desc">
-                    記録・よく使う種目・タイマー設定をJSONファイルに保存します。
-                  </p>
+                  <p className="settings-action-desc">記録と設定をバックアップ</p>
                 </div>
                 <button type="button" id="exportJsonBtn" className="btn-secondary-sm" onClick={onExportJson}>
-                  JSON出力
+                  出力
                 </button>
               </div>
 
               <div className="settings-action-item">
                 <div className="settings-action-info">
-                  <div className="settings-action-title">JSONを読み込む</div>
-                  <p className="settings-action-desc">
-                    バックアップJSONから記録を追加または上書き復元します。
-                  </p>
+                  <div className="settings-action-title">JSON読込</div>
+                  <p className="settings-action-desc">ファイルから追加・復元</p>
                 </div>
                 <button
                   ref={importBtnRef}
@@ -117,7 +138,7 @@ export function SettingsModal({
                   className="btn-secondary-sm"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  JSONを読み込む
+                  読み込む
                 </button>
                 <input
                   ref={fileInputRef}
@@ -171,9 +192,7 @@ export function SettingsModal({
               <div className="settings-action-item">
                 <div className="settings-action-info">
                   <div className="settings-action-title">使い方チュートリアル</div>
-                  <p className="settings-action-desc">
-                    記録・成長グラフ・部位バランス・履歴の使い方をステップ形式で再確認できます。
-                  </p>
+                  <p className="settings-action-desc">主な操作をステップで確認</p>
                 </div>
                 <button
                   type="button"
@@ -181,7 +200,7 @@ export function SettingsModal({
                   className="btn-secondary-sm"
                   onClick={onReplayTutorial}
                 >
-                  チュートリアルを見る
+                  見る
                 </button>
               </div>
             </div>
@@ -192,9 +211,7 @@ export function SettingsModal({
             <div className="settings-action-item is-danger">
               <div className="settings-action-info">
                 <div className="settings-action-title">全データを削除</div>
-                <p className="settings-action-desc">
-                  保存されているすべてのトレーニング記録を削除します（元に戻せません）。
-                </p>
+                <p className="settings-action-desc">すべての記録を初期化（復元不可）</p>
               </div>
               <button
                 type="button"
@@ -203,7 +220,7 @@ export function SettingsModal({
                 disabled={workoutCount === 0}
                 onClick={onClearAll}
               >
-                全データを削除
+                全削除
               </button>
             </div>
           </div>

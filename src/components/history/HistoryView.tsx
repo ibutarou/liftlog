@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarIcon } from '@/components/icons/UiIcons';
+import { CalendarIcon, FilterIcon } from '@/components/icons/UiIcons';
 import { HistoryCalendar } from '@/components/history/HistoryCalendar';
 import {
   calculateOneRM,
@@ -110,43 +110,33 @@ export function HistoryView({
       aria-labelledby="history-heading"
       hidden={!isActive}
     >
-      <div className="card">
-        <div className="section-toolbar">
-          <div>
-            <h1 id="history-heading" className="card-title">
-              トレーニング履歴
-            </h1>
-            <p className="card-subtitle">カレンダーで実施日を確認したり、過去の記録の検索・編集・削除を行えます。</p>
-          </div>
-        </div>
+      <h1 id="history-heading" className="sr-only">
+        トレーニング履歴
+      </h1>
+      {importStatusBanner ? (
         <div
           id="historyImportStatus"
-          className={`import-status-banner${importStatusBanner ? ` is-${importStatusBanner.level}` : ''}`}
+          className={`import-status-banner is-${importStatusBanner.level}`}
           role="status"
           aria-live="polite"
-          hidden={!importStatusBanner}
         >
-          {importStatusBanner ? (
-            <>
-              <div className="import-status-content">
-                <div className="import-status-title">{importStatusBanner.title}</div>
-                {importStatusBanner.details ? (
-                  <div className="import-status-details">{importStatusBanner.details}</div>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className="import-status-close"
-                data-dismiss-import-status
-                aria-label="通知を閉じる"
-                onClick={onDismissImportStatus}
-              >
-                ×
-              </button>
-            </>
-          ) : null}
+          <div className="import-status-content">
+            <div className="import-status-title">{importStatusBanner.title}</div>
+            {importStatusBanner.details ? (
+              <div className="import-status-details">{importStatusBanner.details}</div>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="import-status-close"
+            data-dismiss-import-status
+            aria-label="通知を閉じる"
+            onClick={onDismissImportStatus}
+          >
+            ×
+          </button>
         </div>
-      </div>
+      ) : null}
 
       <div className="history-layout">
         <HistoryCalendar
@@ -163,23 +153,6 @@ export function HistoryView({
 
         <div className="card history-list-card">
           <div className="history-filters-row">
-            <div id="historyPartFilter" className="filter-pills">
-              {filterItems.map((item) => {
-                const active = item.id === partFilter;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`chip-btn${active ? ' is-active' : ''}`}
-                    data-history-part={item.id}
-                    aria-pressed={active}
-                    onClick={() => onChangePartFilter(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
             <div className="history-search-wrap">
               <input
                 ref={searchRef}
@@ -191,6 +164,36 @@ export function HistoryView({
                 value={searchQuery}
                 onChange={(ev) => onChangeSearchQuery(ev.target.value)}
               />
+            </div>
+            <div
+              className={`history-filter-trigger${partFilter !== 'all' ? ' is-filtered' : ''}`}
+              style={
+                partFilter !== 'all'
+                  ? ({ '--part-color': BODY_PART_MAP[partFilter]?.color ?? 'var(--primary)' } as React.CSSProperties)
+                  : undefined
+              }
+              title={partFilter === 'all' ? '部位で絞り込み' : `絞り込み中：${BODY_PART_MAP[partFilter]?.label ?? ''}`}
+            >
+              <FilterIcon />
+              {partFilter !== 'all' ? (
+                <span className="history-filter-active-label">{BODY_PART_MAP[partFilter]?.label}</span>
+              ) : null}
+              <label htmlFor="historyPartFilter" className="sr-only">
+                部位で絞り込み
+              </label>
+              <select
+                id="historyPartFilter"
+                className="history-part-select-native"
+                aria-label="部位で絞り込み"
+                value={partFilter}
+                onChange={(ev) => onChangePartFilter(ev.target.value as 'all' | BodyPartId)}
+              >
+                {filterItems.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.id === 'all' ? 'すべての部位' : item.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

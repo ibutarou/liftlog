@@ -106,12 +106,9 @@ export function GrowthView({
     >
       <div className="card growth-card">
         <div className="section-toolbar">
-          <div>
-            <h1 id="growth-heading" className="card-title">
-              種目別の成長グラフ
-            </h1>
-            <p className="card-subtitle">推定1RMとセッション総ボリュームの推移、自己ベスト更新を確認できます。</p>
-          </div>
+          <h1 id="growth-heading" className="card-title">
+            成長グラフ
+          </h1>
           <div className="growth-toolbar-controls">
             <div id="growthPeriodFilterGroup" className="segmented-control" role="group" aria-label="表示期間を選択">
               {PERIOD_OPTIONS.map((opt) => {
@@ -154,13 +151,13 @@ export function GrowthView({
         </div>
 
         <div className="exercise-picker-row">
-          <div className="field-group exercise-select-wrap">
-            <label htmlFor="growthExerciseSelect" className="field-label">
+          <div className="exercise-select-wrap">
+            <label htmlFor="growthExerciseSelect" className="sr-only">
               種目を選択
             </label>
             <select
               id="growthExerciseSelect"
-              className="field-input"
+              className="field-input growth-exercise-select"
               value={resolvedExercise}
               onChange={(ev) => onSelectExercise(ev.target.value)}
             >
@@ -171,30 +168,12 @@ export function GrowthView({
                   const partLabel = BODY_PART_MAP[ex.bodyPart]?.label ?? '';
                   return (
                     <option key={ex.name} value={ex.name}>
-                      {ex.name}（{partLabel}・{ex.count}回）
+                      {ex.name}（{partLabel} · {ex.count}回）
                     </option>
                   );
                 })
               )}
             </select>
-          </div>
-          <div id="growthExerciseChips" className="preset-chips">
-            {exercises.slice(0, 5).map((ex) => {
-              const active = normalizeExerciseName(ex.name) === normalizeExerciseName(resolvedExercise);
-              return (
-                <button
-                  key={ex.name}
-                  type="button"
-                  className={`chip-btn${active ? ' is-active' : ''}`}
-                  data-growth-chip={ex.name}
-                  title={ex.name}
-                  aria-pressed={active}
-                  onClick={() => onSelectExercise(ex.name)}
-                >
-                  {ex.name}
-                </button>
-              );
-            })}
           </div>
         </div>
 
@@ -299,15 +278,18 @@ export function GrowthView({
                 : undefined
             }
           />
-          <p className="chart-formula-note">
-            推定1RMの計算式（Epley式）：<code>重量 × (1 + 回数 ÷ 30)</code>
-            <span className="chart-formula-sub">※同日に複数記録がある場合は最大1RM・合計ボリュームで集計</span>
-            {hasBodyweightEntry ? (
-              <span className="chart-formula-sub">
-                ※自重（0kg）の記録は負荷重量0kgのため推定1RM・総ボリューム対象外です
-              </span>
-            ) : null}
-          </p>
+          <details className="balance-help chart-formula-details">
+            <summary>推定1RMの計算式</summary>
+            <p className="chart-formula-note">
+              Epley式：<code>重量 × (1 + 回数 ÷ 30)</code>
+              <span className="chart-formula-sub">※同日に複数記録がある場合は最大1RM・合計ボリュームで集計</span>
+              {hasBodyweightEntry ? (
+                <span className="chart-formula-sub">
+                  ※自重（0kg）の記録は負荷重量0kgのため推定1RM・総ボリューム対象外です
+                </span>
+              ) : null}
+            </p>
+          </details>
         </div>
       </div>
 

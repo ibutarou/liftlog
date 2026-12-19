@@ -92,18 +92,10 @@ export function WeightSliderPanel({
       hidden={!isOpen}
     >
       <div className="rt-slider-head">
-        <span className="rt-slider-title">重量スライダー</span>
+        <span className="rt-slider-title">スライダー調整</span>
         <strong className="rt-slider-val" data-slider-val-label={setIndex}>
           {formatSliderWeight(weightValue)} kg
         </strong>
-        <button
-          type="button"
-          className="rt-slider-close-btn"
-          data-close-weight-slider={setIndex}
-          onClick={onClose}
-        >
-          閉じる
-        </button>
       </div>
       <div className="rt-slider-track-row">
         <span className="rt-slider-bound">0</span>
@@ -216,12 +208,12 @@ export function WeightSliderPanel({
       >
         <span className="rt-slider-plate-label">
           <PlateDiscIcon />
-          <span>片側プレート</span>
+          <span>片側:</span>
+          <strong className="rt-slider-plate-summary">{plateSummary.replaceAll(' + ', ' +\u00a0')}</strong>
         </span>
         <span className="rt-slider-plate-action" aria-hidden="true">
           詳細 ›
         </span>
-        <span className="rt-slider-plate-summary">{plateSummary.replaceAll(' + ', ' +\u00a0')}</span>
       </button>
     </div>
   );

@@ -6,6 +6,7 @@ interface StickySaveBarProps {
   completedCount: number;
   totalCount: number;
   completedVolume: number;
+  bestOneRM: number;
   editingId: string | null;
   realtimeError: string;
   onFinish: () => void;
@@ -16,6 +17,7 @@ export function StickySaveBar({
   completedCount,
   totalCount,
   completedVolume,
+  bestOneRM,
   editingId,
   realtimeError,
   onFinish,
@@ -33,13 +35,26 @@ export function StickySaveBar({
       </p>
       <div className="rt-sticky-save-inner">
         <div id="realtimeSaveStatus" className="rt-sticky-save-meta">
-          <span>
-            完了 <strong>{completedCount}/{totalCount}</strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            合計 <strong>{formatNumber(completedVolume)}kg</strong>
-          </span>
+          <div className="rt-sticky-save-primary">
+            <span>
+              完了 <strong>{completedCount}/{totalCount}</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong>{formatNumber(completedVolume)}kg</strong>
+            </span>
+          </div>
+          <div className="rt-sticky-save-sub">
+            {bestOneRM > 0 ? (
+              <>
+                推定1RM <strong>{formatNumber(bestOneRM)}kg</strong>
+              </>
+            ) : completedCount > 0 ? (
+              '保存できます'
+            ) : (
+              '✓ を付けると保存できます'
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -48,7 +63,7 @@ export function StickySaveBar({
           disabled={!completedCount}
           onClick={onFinish}
         >
-          {completedCount ? `${completedCount}セットを${editingId ? '更新' : '保存'}` : '✓ を付けると保存できます'}
+          {completedCount ? `${completedCount}セットを${editingId ? '更新' : '保存'}` : '未完了'}
         </button>
       </div>
     </div>
