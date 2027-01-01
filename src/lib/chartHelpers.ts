@@ -1,4 +1,4 @@
-import type { GrowthChartLayout, YAxisScale } from '@/types/workout';
+import type { CardioGrowthMetric, GrowthChartLayout, YAxisScale } from '@/types/workout';
 
 export function formatNumber(n: number | string | null | undefined): string {
   return Number(n || 0).toLocaleString('ja-JP', { maximumFractionDigits: 1 });
@@ -88,6 +88,69 @@ export function computeGrowthYAxisScale(values: readonly number[], isOneRM = tru
     hi = rawMax + pad;
   }
 
+  return computeNiceTicks(lo, hi, 5);
+}
+
+const PACE_TICK_STEPS = [5, 10, 15, 30, 60, 120, 300, 600];
+
+/**
+ * Computes a well-padded Y-axis scale for cardio growth metrics (distance km, duration min, or pace sec/km).
+ */
+export function computeCardioYAxisScale(values: readonly number[], metric: CardioGrowthMetric): YAxisScale {
+  const nums = (Array.isArray(values) ? values : [])
+    .map((v) => Number(v))
+    .filter((v) => Number.isFinite(v) && v > 0);
+
+  if (metric === 'pace') {
+    if (nums.length === 0) {
+      return { min: 240, max: 480, ticks: [240, 300, 360, 420, 480] };
+    }
+    const rawMin = Math.min(...nums);
+    const rawMax = Math.max(...nums);
+    const actualRange = rawMax - rawMin;
+    const minSpan = Math.max(60, rawMax * 0.15);
+    let lo: number;
+    let hi: number;
+    if (actualRange < minSpan) {
+      const mid = (rawMin + rawMax) / 2;
+      lo = Math.max(60, mid - minSpan / 2);
+      hi = mid + minSpan / 2;
+    } else {
+      const pad = actualRange * 0.18;
+      lo = Math.max(30, rawMin - pad);
+      hi = rawMax + pad;
+    }
+    const rawStep = (hi - lo) / 4;
+    const step = PACE_TICK_STEPS.find((s) => s >= rawStep) ?? Math.ceil(rawStep / 60) * 60;
+    const niceMin = Math.max(0, Math.floor(lo / step) * step);
+    const niceMax = Math.ceil(hi / step) * step;
+    const ticks: number[] = [];
+    for (let v = niceMin; v <= niceMax + 0.001; v += step) {
+      ticks.push(Math.round(v));
+    }
+    return { min: ticks[0], max: ticks[ticks.length - 1], ticks };
+  }
+
+  if (nums.length === 0) {
+    return computeNiceTicks(0, metric === 'distance' ? 10 : 60, 5);
+  }
+  const rawMin = Math.min(...nums);
+  const rawMax = Math.max(...nums);
+  const actualRange = rawMax - rawMin;
+  const minSpan = Math.max(metric === 'distance' ? 2 : 15, rawMax * 0.25);
+
+  let lo: number;
+  let hi: number;
+  if (actualRange < minSpan) {
+    const mid = (rawMin + rawMax) / 2;
+    lo = Math.max(0, mid - minSpan / 2);
+    hi = Math.max(mid + minSpan / 2, rawMax + minSpan * 0.15);
+    if (lo <= rawMax * 0.2) lo = 0;
+  } else {
+    const pad = actualRange * 0.18;
+    lo = rawMin <= rawMax * 0.3 ? 0 : Math.max(0, rawMin - pad);
+    hi = rawMax + pad;
+  }
   return computeNiceTicks(lo, hi, 5);
 }
 

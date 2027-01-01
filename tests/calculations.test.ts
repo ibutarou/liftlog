@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { isStrengthWorkout } from '@/lib/cardio';
 import {
   BODY_PARTS,
   BODY_PART_MAP,
@@ -848,7 +849,7 @@ describe('calculations and chart helpers', () => {
     expect(REALTIME_CONFIG.maxSets).toBe(30);
     expect(SWIPE_CONFIG.minDistancePx).toBe(42);
     expect(UI_TIMING.toastDurationMs).toBe(3800);
-    expect(CURRENT_SCHEMA_VERSION).toBe(2);
+    expect(CURRENT_SCHEMA_VERSION).toBe(3);
 
     expect(Number.isNaN(parseLocalDate('2026-02-31').getTime())).toBe(true);
     expect(Number.isNaN(parseLocalDate('2026-13-01').getTime())).toBe(true);
@@ -866,9 +867,9 @@ describe('calculations and chart helpers', () => {
     expect(sorted[0].id).toBe('w2');
     expect(sorted[1].id).toBe('w1');
 
-    const stats = calculateBodyPartStats(sorted, 'all');
+    const stats = calculateBodyPartStats(sorted.filter(isStrengthWorkout), 'all');
     expect(stats.totalSets).toBe(6);
-    const history = getExerciseHistoryWithPR(sorted, 'ベンチプレス');
+    const history = getExerciseHistoryWithPR(sorted.filter(isStrengthWorkout), 'ベンチプレス');
     expect(history.totalSessions).toBe(1);
   });
 

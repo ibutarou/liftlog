@@ -4,37 +4,37 @@ export const BODY_PARTS: readonly BodyPartConfig[] = [
   {
     id: 'chest',
     label: '胸',
-    color: '#4f46e5',
+    color: '#2563eb',
     presets: ['ベンチプレス', 'インクラインダンベルプレス', 'ダンベルフライ', 'ディップス'],
   },
   {
     id: 'back',
     label: '背中',
-    color: '#0ea5e9',
+    color: '#0284c7',
     presets: ['懸垂（チンニング）', 'ラットプルダウン', 'ベントオーバーロウ', 'シーテッドロウ', 'デッドリフト'],
   },
   {
     id: 'legs',
     label: '脚',
-    color: '#10b981',
+    color: '#059669',
     presets: ['スクワット', 'レッグプレス', 'ルーマニアンデッドリフト', 'ブルガリアンスクワット', 'レッグエクステンション'],
   },
   {
     id: 'shoulders',
     label: '肩',
-    color: '#f59e0b',
+    color: '#d97706',
     presets: ['ショルダープレス', 'サイドレイズ', 'リアデルトフライ', 'フロントレイズ'],
   },
   {
     id: 'arms',
     label: '腕',
-    color: '#ec4899',
+    color: '#db2777',
     presets: ['バーベルカール', 'ダンベルカール', 'トライセプスプレスダウン', 'フレンチプレス'],
   },
   {
     id: 'core',
     label: '体幹/腹筋',
-    color: '#dc4327',
+    color: '#dc2626',
     presets: ['アブローラー', 'ハンギングレッグレイズ', 'ケーブルクランチ', 'プランク'],
   },
 ] as const;
@@ -46,6 +46,22 @@ export const BODY_PART_MAP: Record<BodyPartId, BodyPartConfig> = BODY_PARTS.redu
   },
   {} as Record<BodyPartId, BodyPartConfig>
 );
+
+export const CARDIO_LEGACY_LABELS: Record<'walk' | 'run' | 'bike', string> = {
+  walk: 'ウォーキング',
+  run: 'ランニング',
+  bike: 'バイク',
+};
+
+const CARDIO_GROUP = {
+  id: 'cardio',
+  label: '有酸素',
+  color: 'var(--text-muted)',
+  presets: ['ウォーキング', 'ランニング', 'バイク'],
+} as const;
+
+export const EXERCISE_GROUPS = [...BODY_PARTS, CARDIO_GROUP];
+export const EXERCISE_GROUP_MAP = { ...BODY_PART_MAP, cardio: CARDIO_GROUP };
 
 export const PERIOD_OPTIONS: readonly PeriodOption[] = [
   { value: 7, label: '直近7日' },
@@ -61,6 +77,7 @@ export const STORAGE_KEYS = {
   presets: 'liftlog_presets_v1',
   timerPrefs: 'liftlog_timer_prefs_v1',
   realtimeDraft: 'liftlog_realtime_draft_v1',
+  cardioDraft: 'liftlog_cardio_draft_v1',
   platePrefs: 'liftlog_plate_prefs_v1',
 } as const;
 
@@ -114,4 +131,4 @@ export const UI_TIMING = {
   resizeDebounceMs: 120,
 } as const;
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;

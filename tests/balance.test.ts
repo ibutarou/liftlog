@@ -1,3 +1,5 @@
+import { isStrengthWorkout } from '@/lib/cardio';
+
 import { describe, expect, it } from 'vitest';
 import { buildBalanceChart } from '@/components/balance/balanceChart';
 import { calculateBodyPartStats, generateBalanceAdvice, normalizeForSearch } from '@/lib/calculations';
@@ -41,7 +43,7 @@ describe('部位の換算と週間集計', () => {
     ];
     const parsed = parseWorkoutsJson(JSON.stringify(records));
     if (!parsed.ok) throw Error(parsed.error);
-    const stats = statsFor(parsed.workouts);
+    const stats = statsFor(parsed.workouts.filter(isStrengthWorkout));
     expect(stats).toMatchObject({ totalSets: 39, totalVolume: 2700, bodyweightSets: 12, trainingDays: 1, averagingDays: 7 });
     expect(stats.parts.map((p) => p.weeklyAdjustedSets)).toEqual([10, 8, 10, 9, 14, 4]);
     expect(stats.parts[4]).toMatchObject({ weeklyDirectSets: 3, weeklyIndirectSets: 11, involvedDays: 1, trainingDays: 1 });
@@ -137,7 +139,7 @@ describe('詳細分析', () => {
   it('前期間と補助種目を仮想データで照合する', () => {
     const parsed = parseWorkoutsJson(JSON.stringify(sample));
     if (!parsed.ok) throw Error(parsed.error);
-    const details = balanceDetails(parsed.workouts, 14, '2026-12-18');
+    const details = balanceDetails(parsed.workouts.filter(isStrengthWorkout), 14, '2026-12-18');
     expect(details.previous?.totalSets).toBe(88);
     expect(details.previous?.parts[2].weeklyAdjustedSets).toBe(9);
     expect(details.contributions('arms').reduce((n,r) => n + r.adjusted, 0)).toBe(23);

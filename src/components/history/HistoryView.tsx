@@ -13,16 +13,23 @@ import {
 } from '@/lib/calculations';
 
 const HISTORY_PAGE_SIZE = 50;
+import {
+  computeCardioPRRecordIds,
+  formatCardioSummary,
+  isCardioWorkout,
+  isStrengthWorkout,
+  matchesHistoryFilter,
+} from '@/lib/cardio';
 import { formatNumber } from '@/lib/chartHelpers';
 import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
-import type { BodyPartId, ImportStatusBannerState, Workout } from '@/types/workout';
+import type { HistoryFilter, ImportStatusBannerState, WorkoutRecord } from '@/types/workout';
 
 interface HistoryViewProps {
   isActive: boolean;
   viewRef: (el: HTMLElement | null) => void;
-  workouts: ReadonlyArray<Workout>;
-  partFilter: 'all' | BodyPartId;
-  onChangePartFilter: (filter: 'all' | BodyPartId) => void;
+  workouts: ReadonlyArray<WorkoutRecord>;
+  partFilter: HistoryFilter;
+  onChangePartFilter: (filter: HistoryFilter) => void;
   searchQuery: string;
   onChangeSearchQuery: (query: string) => void;
   calendarYear: number | null;
@@ -82,13 +89,19 @@ export function HistoryView({
     setVisibleCount(HISTORY_PAGE_SIZE);
   }, [partFilter, searchQuery, selectedDate]);
 
-  const prIds = useMemo(() => computeAllPRRecordIds(workouts), [workouts]);
+  const prIds = useMemo(() => {
+    const ids = computeAllPRRecordIds(workouts.filter(isStrengthWorkout));
+    for (const id of computeCardioPRRecordIds(workouts.filter(isCardioWorkout))) {
+      ids.add(id);
+    }
+    return ids;
+  }, [workouts]);
 
   const filtered = useMemo(() => {
     const query = normalizeExerciseName(searchQuery);
     return sortWorkoutsNewestFirst(workouts).filter((w) => {
       if (selectedDate && w.date !== selectedDate) return false;
-      if (partFilter !== 'all' && w.bodyPart !== partFilter) return false;
+      if (!matchesHistoryFilter(w, partFilter)) return false;
       if (query) {
         const hay = `${w.exerciseName} ${w.memo || ''}`.toLowerCase();
         if (!hay.includes(query)) return false;
@@ -97,10 +110,14 @@ export function HistoryView({
     });
   }, [partFilter, searchQuery, selectedDate, workouts]);
 
-  const filterItems: ReadonlyArray<{ id: 'all' | BodyPartId; label: string }> = [
+  const filterItems: ReadonlyArray<{ id: HistoryFilter; label: string }> = [
     { id: 'all', label: 'すべて' },
     ...BODY_PARTS.map((bp) => ({ id: bp.id, label: bp.label })),
+    { id: 'cardio', label: '有酸素' },
   ];
+
+  const activeFilterLabel = filterItems.find((item) => item.id === partFilter)?.label;
+  const filterColor = partFilter !== 'all' && partFilter !== 'cardio' ? BODY_PART_MAP[partFilter].color : 'var(--text-muted)';
 
   return (
     <section
@@ -169,28 +186,28 @@ export function HistoryView({
               className={`history-filter-trigger${partFilter !== 'all' ? ' is-filtered' : ''}`}
               style={
                 partFilter !== 'all'
-                  ? ({ '--part-color': BODY_PART_MAP[partFilter]?.color ?? 'var(--primary)' } as React.CSSProperties)
+                  ? ({ '--part-color': filterColor } as React.CSSProperties)
                   : undefined
               }
-              title={partFilter === 'all' ? '部位で絞り込み' : `絞り込み中：${BODY_PART_MAP[partFilter]?.label ?? ''}`}
+              title={partFilter === 'all' ? '記録を絞り込み' : `絞り込み中：${activeFilterLabel}`}
             >
               <FilterIcon />
               {partFilter !== 'all' ? (
-                <span className="history-filter-active-label">{BODY_PART_MAP[partFilter]?.label}</span>
+                <span className="history-filter-active-label">{activeFilterLabel}</span>
               ) : null}
               <label htmlFor="historyPartFilter" className="sr-only">
-                部位で絞り込み
+                記録を絞り込み
               </label>
               <select
                 id="historyPartFilter"
                 className="history-part-select-native"
-                aria-label="部位で絞り込み"
+                aria-label="記録を絞り込み"
                 value={partFilter}
-                onChange={(ev) => onChangePartFilter(ev.target.value as 'all' | BodyPartId)}
+                onChange={(ev) => onChangePartFilter(ev.target.value as HistoryFilter)}
               >
                 {filterItems.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.id === 'all' ? 'すべての部位' : item.label}
+                    {item.label}
                   </option>
                 ))}
               </select>
@@ -239,9 +256,11 @@ export function HistoryView({
               )
             ) : (
               filtered.slice(0, visibleCount).map((w, index) => {
-                const part = BODY_PART_MAP[w.bodyPart] || { label: w.bodyPart, color: '#64748b' };
-                const oneRM = calculateOneRM(w.weight, w.reps);
-                const volume = calculateVolume(w.weight, w.reps, w.sets);
+                const part = w.kind === 'cardio' ? { label: '有酸素', color: 'var(--text-muted)' } : BODY_PART_MAP[w.bodyPart];
+                const summary =
+                  w.kind === 'cardio'
+                    ? formatCardioSummary(w, { includePace: true })
+                    : `${formatWeightDisplay(w.weight)} × ${w.reps}回`;
                 const isPR = prIds.has(w.id);
 
                 return (
@@ -250,7 +269,7 @@ export function HistoryView({
                     className="history-item-card"
                     tabIndex={-1}
                     role="group"
-                    aria-label={`${w.date} ${w.exerciseName} ${formatWeightDisplay(w.weight)} × ${w.reps}回`}
+                    aria-label={`${w.date} ${w.exerciseName} ${summary}`}
                   >
                     <div className="history-item-main">
                       <div className="history-item-top">
@@ -263,7 +282,7 @@ export function HistoryView({
                         {isPR ? <span className="pr-pill">★ 自己ベスト</span> : null}
                       </div>
                       <div className="history-metrics">
-                        {w.weight === 0 ? (
+                        {w.kind === 'cardio' ? summary : w.weight === 0 ? (
                           <>
                             {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット（計
                             {w.reps * w.sets}回） ／ 推定1RM <strong>—</strong> ／ 総ボリューム <strong>—</strong>
@@ -271,8 +290,8 @@ export function HistoryView({
                         ) : (
                           <>
                             {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット ／ 推定1RM{' '}
-                            <strong>{formatNumber(oneRM)}kg</strong> ／ 総ボリューム{' '}
-                            <strong>{formatNumber(volume)}kg</strong>
+                            <strong>{formatNumber(calculateOneRM(w.weight, w.reps))}kg</strong> ／ 総ボリューム{' '}
+                            <strong>{formatNumber(calculateVolume(w.weight, w.reps, w.sets))}kg</strong>
                           </>
                         )}
                       </div>

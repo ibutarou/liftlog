@@ -1,16 +1,18 @@
 'use client';
 
 import { useMemo } from 'react';
+import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons/UiIcons';
 import { buildCalendarMonthData } from '@/lib/calculations';
+import { formatCardioDistance, matchesHistoryFilter } from '@/lib/cardio';
 import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
-import type { BodyPartId, Workout } from '@/types/workout';
+import type { HistoryFilter, WorkoutRecord } from '@/types/workout';
 
 interface HistoryCalendarProps {
-  workouts: ReadonlyArray<Workout>;
+  workouts: ReadonlyArray<WorkoutRecord>;
   year: number | null;
   monthIndex: number | null;
   selectedDate: string | null;
-  partFilter: 'all' | BodyPartId;
+  partFilter: HistoryFilter;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onToday: () => void;
@@ -31,11 +33,26 @@ export function HistoryCalendar({
   const cal = useMemo(() => {
     if (year === null || monthIndex === null) return null;
     const partFilteredWorkouts =
-      partFilter === 'all' ? workouts : workouts.filter((w) => w.bodyPart === partFilter);
+      partFilter === 'all' ? workouts : workouts.filter((w) => matchesHistoryFilter(w, partFilter));
     return buildCalendarMonthData(partFilteredWorkouts, year, monthIndex, new Date());
   }, [monthIndex, partFilter, workouts, year]);
 
-  const activePart = partFilter !== 'all' ? BODY_PART_MAP[partFilter] : null;
+  const summaryLabel = partFilter === 'all' ? '当月' : partFilter === 'cardio' ? '有酸素' : BODY_PART_MAP[partFilter].label;
+  const cardioParts = cal
+    ? [
+        cal.monthCardioMinutes > 0 ? `${cal.monthCardioMinutes}分` : null,
+        cal.monthCardioMeters > 0 ? `${formatCardioDistance(cal.monthCardioMeters)} km` : null,
+      ].filter(Boolean)
+    : [];
+  const monthSummary = cal
+    ? [
+        `${summaryLabel}：実施 ${cal.trainedDaysCount}日`,
+        cal.monthTotalSets > 0 ? `${cal.monthTotalSets} set` : null,
+        cardioParts.length > 0 ? `有酸素 ${cardioParts.join(' / ')}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <div className="card history-calendar-card">
@@ -48,7 +65,7 @@ export function HistoryCalendar({
             aria-label="前の月"
             onClick={onPrevMonth}
           >
-            ‹
+            <ChevronLeftIcon />
           </button>
           <h2 id="calMonthLabel" className="cal-month-title">
             {cal ? cal.monthLabel : ''}
@@ -60,7 +77,7 @@ export function HistoryCalendar({
             aria-label="次の月"
             onClick={onNextMonth}
           >
-            ›
+            <ChevronRightIcon />
           </button>
         </div>
         <button type="button" id="calTodayBtn" className="btn-secondary-sm" onClick={onToday}>
@@ -70,11 +87,7 @@ export function HistoryCalendar({
 
       <div className="cal-summary-bar">
         <span id="calMonthSummary" className="muted-badge">
-          {cal
-            ? activePart
-              ? `${activePart.label}：実施 ${cal.trainedDaysCount}日 · ${cal.monthTotalSets} set`
-              : `当月：実施 ${cal.trainedDaysCount}日 · ${cal.monthTotalSets} set`
-            : ''}
+          {monthSummary}
         </span>
       </div>
 
@@ -88,7 +101,7 @@ export function HistoryCalendar({
         <span className="is-sat">土</span>
       </div>
 
-      <div id="historyCalendarGrid" className="cal-grid" role="grid" aria-label="筋トレ実施カレンダー">
+      <div id="historyCalendarGrid" className="cal-grid" role="grid" aria-label="トレーニング実施カレンダー">
         {cal
           ? cal.cells.map((cell) => {
               const classes = ['cal-day'];
@@ -98,12 +111,21 @@ export function HistoryCalendar({
               const isSelected = selectedDate === cell.dateStr;
               if (isSelected) classes.push('is-selected');
 
-              const visibleDots = cell.bodyParts.slice(0, 4);
+              const visibleDots = cell.bodyParts.slice(0, cell.hasCardio ? 3 : 4);
               const extraCount = cell.bodyParts.length - visibleDots.length;
-              const partNames = cell.bodyParts.map((bp) => bp.label).join('・');
+              const details = cell.bodyParts.map((bp) => bp.label);
+              if (cell.hasCardio) {
+                const dayCardio = [
+                  cell.cardioMinutes > 0 ? `${cell.cardioMinutes}分` : null,
+                  cell.cardioMeters > 0 ? `${formatCardioDistance(cell.cardioMeters)} km` : null,
+                ]
+                  .filter(Boolean)
+                  .join('・');
+                details.push(dayCardio ? `有酸素 ${dayCardio}` : '有酸素');
+              }
               const ariaDetail =
                 cell.count > 0
-                  ? `${cell.dateStr} ワークアウト${cell.count}件 (${partNames})`
+                  ? `${cell.dateStr} ワークアウト${cell.count}件 (${details.join('・')})`
                   : `${cell.dateStr} 記録なし`;
 
               return (
@@ -122,6 +144,7 @@ export function HistoryCalendar({
                     {visibleDots.map((bp) => (
                       <span key={bp.id} className="cal-dot" style={{ background: bp.color }} />
                     ))}
+                    {cell.hasCardio && <span className="cal-dot cardio-calendar-dot" />}
                     {extraCount > 0 ? <span className="cal-dot-more">+</span> : null}
                   </span>
                 </button>
@@ -130,13 +153,16 @@ export function HistoryCalendar({
           : null}
       </div>
 
-      <div id="calPartLegend" className="cal-legend" aria-label="部位カラー凡例">
+      <div id="calPartLegend" className="cal-legend" aria-label="カレンダーの凡例">
         {BODY_PARTS.map((bp) => (
           <span key={bp.id} className="cal-legend-item">
             <span className="part-dot" style={{ background: bp.color }} />
             <span>{bp.label}</span>
           </span>
         ))}
+        {cal?.cells.some((cell) => cell.hasCardio) && (
+          <span className="cal-legend-item"><span className="cal-dot cardio-calendar-dot" />有酸素</span>
+        )}
       </div>
     </div>
   );

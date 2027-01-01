@@ -1,6 +1,7 @@
 'use client';
 
-import { CheckIcon, SlidersIcon } from '@/components/icons/UiIcons';
+import { CompletionButton, RecordStepper } from '@/components/record/RecordControls';
+import { SlidersIcon } from '@/components/icons/UiIcons';
 import { WeightSliderPanel } from '@/components/record/WeightSliderPanel';
 import { formatWeightDisplay } from '@/lib/calculations';
 import { formatNumber } from '@/lib/chartHelpers';
@@ -52,8 +53,6 @@ export function RealtimeSetRow({
 }: RealtimeSetRowProps) {
   const wStep = REALTIME_CONFIG.weightStepKg;
   const rStep = REALTIME_CONFIG.repsStep;
-  const hasWeightValue = String(row.weight ?? '').trim() !== '';
-  const hasRepsValue = String(row.reps ?? '').trim() !== '';
   const hasRowError = errorField !== null;
   const hasWeightError = errorField === 'weight';
   const hasRepsError = errorField === 'reps';
@@ -146,108 +145,25 @@ export function RealtimeSetRow({
       </div>
 
       <div className="rt-field-wrap rt-weight-wrap">
-        <div className={`rt-stepper${hasWeightError ? ' is-field-error' : ''}`}>
-          <button
-            type="button"
-            className="rt-step-btn"
-            data-rt-step-field="weight"
-            data-rt-step-delta={-wStep}
-            data-set-idx={idx}
-            aria-label={`${idx + 1}セット目の重量を${wStep}kg減らす`}
-            onClick={() => onStepField(idx, 'weight', -wStep)}
-          >
-            −
-          </button>
-          <input
-            type="number"
-            inputMode="decimal"
-            step="0.5"
-            min="0"
-            className={`rt-stepper-input rt-weight-input${hasWeightValue ? ' has-value' : ''}`}
-            data-rt-field="weight"
-            data-set-idx={idx}
-            value={row.weight}
-            placeholder="—"
-            aria-label={`${idx + 1}セット目の重量(kg)`}
-            aria-invalid={hasWeightError || undefined}
-            onFocus={() => onCloseSlider()}
-            onChange={(ev) => onFieldChange(idx, 'weight', ev.target.value)}
-          />
-          <button
-            type="button"
-            className="rt-step-btn"
-            data-rt-step-field="weight"
-            data-rt-step-delta={wStep}
-            data-set-idx={idx}
-            aria-label={`${idx + 1}セット目の重量を${wStep}kg増やす`}
-            onClick={() => onStepField(idx, 'weight', wStep)}
-          >
-            ＋
-          </button>
-        </div>
+        <RecordStepper
+          field="weight" index={idx} label={`${idx + 1}セット目の重量`} unit="kg" step={wStep}
+          value={row.weight} invalid={hasWeightError} onFocus={onCloseSlider}
+          onChange={(value) => onFieldChange(idx, 'weight', value)}
+          onStep={(direction) => onStepField(idx, 'weight', direction * wStep)}
+        />
       </div>
 
       <div className="rt-field-wrap rt-reps-wrap">
-        <div className={`rt-stepper${hasRepsError ? ' is-field-error' : ''}`}>
-          <button
-            type="button"
-            className="rt-step-btn"
-            data-rt-step-field="reps"
-            data-rt-step-delta={-rStep}
-            data-set-idx={idx}
-            aria-label={`${idx + 1}セット目の回数を${rStep}回減らす`}
-            onClick={() => onStepField(idx, 'reps', -rStep)}
-          >
-            −
-          </button>
-          <input
-            type="number"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            step="1"
-            min="1"
-            className={`rt-stepper-input rt-reps-input${hasRepsValue ? ' has-value' : ''}`}
-            data-rt-field="reps"
-            data-set-idx={idx}
-            value={row.reps}
-            placeholder="—"
-            aria-label={`${idx + 1}セット目の回数`}
-            aria-invalid={hasRepsError || undefined}
-            onFocus={() => onCloseSlider()}
-            onKeyDown={(ev) => {
-              if (['.', ',', 'e', 'E', '+', '-'].includes(ev.key)) {
-                ev.preventDefault();
-              }
-            }}
-            onChange={(ev) => onFieldChange(idx, 'reps', ev.target.value)}
-          />
-          <button
-            type="button"
-            className="rt-step-btn"
-            data-rt-step-field="reps"
-            data-rt-step-delta={rStep}
-            data-set-idx={idx}
-            aria-label={`${idx + 1}セット目の回数を${rStep}回増やす`}
-            onClick={() => onStepField(idx, 'reps', rStep)}
-          >
-            ＋
-          </button>
-        </div>
+        <RecordStepper
+          field="reps" index={idx} label={`${idx + 1}セット目の回数`} unit="回" step={rStep}
+          value={row.reps} invalid={hasRepsError} onFocus={onCloseSlider}
+          onChange={(value) => onFieldChange(idx, 'reps', value)}
+          onStep={(direction) => onStepField(idx, 'reps', direction * rStep)}
+        />
       </div>
 
-      <div className="rt-actions-cell">
-        <button
-          type="button"
-          className={`rt-check-btn${row.completed ? ' is-checked' : ''}${hasCompletedError ? ' is-field-error' : ''}`}
-          data-toggle-set-idx={idx}
-          aria-pressed={row.completed}
-          aria-label={row.completed ? `${idx + 1}セット目の完了を取り消す` : `${idx + 1}セット目を完了にする`}
-          title={row.completed ? '完了取り消し' : 'セット完了'}
-          onClick={() => onToggleCompleted(idx)}
-        >
-          <CheckIcon />
-        </button>
-      </div>
+      <CompletionButton index={idx} label={`${idx + 1}セット目`} completed={row.completed}
+        invalid={hasCompletedError} onToggle={() => onToggleCompleted(idx)} />
 
       <WeightSliderPanel
         setIndex={idx}

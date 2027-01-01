@@ -1,5 +1,7 @@
+import { isPositiveInteger, resolveLegacyCardioName, type CardioDraft } from '@/lib/cardio';
 import {
-  BODY_PARTS,
+  EXERCISE_GROUPS,
+  EXERCISE_GROUP_MAP,
   BODY_PART_MAP,
   CURRENT_SCHEMA_VERSION,
   PLATE_CONFIG,
@@ -12,6 +14,7 @@ import type {
   ApplyImportedSettingsResult,
   ApplyImportedWorkoutsResult,
   BodyPartId,
+  ExerciseGroup,
   ExercisePresetsMap,
   ImportMode,
   MigrationResult,
@@ -26,6 +29,8 @@ import type {
   TimerPrefs,
   Workout,
   WorkoutInput,
+  WorkoutRecord,
+  CardioWorkoutInput,
   WorkoutSaveResult,
 } from '@/types/workout';
 
@@ -114,13 +119,36 @@ function isBodyPartId(value: unknown): value is BodyPartId {
   return typeof value === 'string' && value in BODY_PART_MAP;
 }
 
-export function sanitizeWorkout(item: unknown, fallbackIndex?: number): Workout | null {
+export function sanitizeWorkout(item: unknown, fallbackIndex?: number): WorkoutRecord | null {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
   const obj = item as Record<string, unknown>;
   const rawDate = typeof obj.date === 'string' ? obj.date.trim() : '';
   const date = isValidLocalDateString(rawDate) ? rawDate : null;
+  const rawName = typeof obj.exerciseName === 'string' ? obj.exerciseName.trim() : '';
+  const exerciseName = rawName || (obj.kind === 'cardio' ? resolveLegacyCardioName(obj.activity) : '');
+  if (!date || !exerciseName) return null;
+  const fields = {
+    id: typeof obj.id === 'string' && obj.id ? obj.id : `w_${Date.now()}_${fallbackIndex || 0}`,
+    date,
+    exerciseName,
+    memo: typeof obj.memo === 'string' ? obj.memo.trim() : '',
+    createdAt: Number.isFinite(Number(obj.createdAt)) ? Number(obj.createdAt) : Date.now(),
+  };
+
+  if (obj.kind === 'cardio') {
+    if (obj.durationMinutes === undefined && obj.distanceMeters === undefined) return null;
+    if (obj.durationMinutes !== undefined && !isPositiveInteger(obj.durationMinutes)) return null;
+    if (obj.distanceMeters !== undefined && !isPositiveInteger(obj.distanceMeters)) return null;
+    return {
+      ...fields,
+      kind: 'cardio',
+      ...(obj.durationMinutes === undefined ? {} : { durationMinutes: obj.durationMinutes }),
+      ...(obj.distanceMeters === undefined ? {} : { distanceMeters: obj.distanceMeters }),
+    };
+  }
+
+  if (obj.kind !== undefined && obj.kind !== 'strength') return null;
   const bodyPart = isBodyPartId(obj.bodyPart) ? obj.bodyPart : null;
-  const exerciseName = typeof obj.exerciseName === 'string' ? obj.exerciseName.trim() : '';
   const hasWeight =
     obj.weight !== null &&
     obj.weight !== undefined &&
@@ -130,22 +158,12 @@ export function sanitizeWorkout(item: unknown, fallbackIndex?: number): Workout 
   const reps = Number(obj.reps);
   const sets = Number(obj.sets);
 
-  if (!date || !bodyPart || !exerciseName) return null;
+  if (!bodyPart) return null;
   if (!Number.isFinite(weight) || weight < 0) return null;
   if (!Number.isFinite(reps) || reps <= 0) return null;
   if (!Number.isFinite(sets) || sets <= 0) return null;
 
-  return {
-    id: typeof obj.id === 'string' && obj.id ? obj.id : `w_${Date.now()}_${fallbackIndex || 0}`,
-    date,
-    bodyPart,
-    exerciseName,
-    weight: Math.round(weight * 100) / 100,
-    reps: Math.round(reps),
-    sets: Math.round(sets),
-    memo: typeof obj.memo === 'string' ? obj.memo.trim() : '',
-    createdAt: Number.isFinite(Number(obj.createdAt)) ? Number(obj.createdAt) : Date.now(),
-  };
+  return { ...fields, bodyPart, weight: Math.round(weight * 100) / 100, reps: Math.round(reps), sets: Math.round(sets) };
 }
 
 function readMeta(strict = false): StorageMeta {
@@ -227,7 +245,7 @@ function normalizePresetKey(name: unknown): string {
 
 export function getDefaultPresets(): ExercisePresetsMap {
   const map = {} as ExercisePresetsMap;
-  for (const part of BODY_PARTS) {
+  for (const part of EXERCISE_GROUPS) {
     map[part.id] = [...part.presets];
   }
   return map;
@@ -255,8 +273,8 @@ function migrateV1ToV2(storage: StorageLike): void {
     try {
       const parsed: unknown = JSON.parse(rawWorkouts);
       if (Array.isArray(parsed)) {
-        const sanitized = parsed.map((item, idx) => sanitizeWorkout(item, idx)).filter((w): w is Workout => w !== null);
-        storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
+        const sanitized = parsed.map((item, idx) => sanitizeWorkout(item, idx));
+        if (!sanitized.includes(null)) storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
       }
     } catch {
       // Leave unreadable raw value untouched rather than deleting user data
@@ -270,7 +288,7 @@ function migrateV1ToV2(storage: StorageLike): void {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const obj = parsed as Record<string, unknown>;
         const normalized = {} as ExercisePresetsMap;
-        for (const part of BODY_PARTS) {
+        for (const part of EXERCISE_GROUPS) {
           const entry = obj[part.id];
           normalized[part.id] = Array.isArray(entry) ? sanitizePresetList(entry) : [...part.presets];
         }
@@ -333,6 +351,10 @@ const META_WARNING = '履歴は保存されましたが、管理情報を更新�
 const LOAD_ERROR = '履歴を読み込めません。ブラウザの保存設定を確認してください。';
 const INVALID_HISTORY = '履歴の形式を確認できないため、上書きを停止しました。';
 
+function encodeWorkout(workout: WorkoutRecord): WorkoutRecord {
+  return workout.kind === 'cardio' ? workout : { ...workout, kind: 'strength' };
+}
+
 export function saveWorkouts(
   workouts: ReadonlyArray<unknown>,
   metaUpdates?: { isSample?: boolean; tutorialCompleted?: boolean }
@@ -344,10 +366,11 @@ export function saveWorkouts(
     if (!storage) throw new Error('Storage unavailable');
     prevMeta = readMeta(true);
     const sanitized = workouts.map((item, idx) => sanitizeWorkout(item, idx));
-    if (sanitized.includes(null)) {
+    const records = sanitized.filter((w) => w !== null);
+    if (records.length !== sanitized.length) {
       return { status: 'failed', message: '保存できない記録があります。入力内容を確認してください。' };
     }
-    storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
+    storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(records.map(encodeWorkout)));
   } catch (err) {
     const message = formatStorageErrorMessage(err);
     reportStorageError('workouts', err, message);
@@ -386,7 +409,7 @@ export function readWorkoutHistory(seedSample = true) {
 
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
     if (!Array.isArray(parsed)) return { workouts: [], error: INVALID_HISTORY, isSample: false };
-    const workouts: Workout[] = [];
+    const workouts: WorkoutRecord[] = [];
     for (const [idx, item] of parsed.entries()) {
       const workout = sanitizeWorkout(item, idx);
       if (!workout) return { workouts: [], error: INVALID_HISTORY, isSample: false };
@@ -403,7 +426,7 @@ export function readWorkoutHistory(seedSample = true) {
   }
 }
 
-export function loadWorkouts(): Workout[] {
+export function loadWorkouts(): WorkoutRecord[] {
   return readWorkoutHistory().workouts;
 }
 
@@ -491,7 +514,7 @@ export function loadPresets(): ExercisePresetsMap {
     }
     const obj = parsed as Record<string, unknown>;
     const result = {} as ExercisePresetsMap;
-    for (const part of BODY_PARTS) {
+    for (const part of EXERCISE_GROUPS) {
       const entry = obj[part.id];
       result[part.id] = Array.isArray(entry) ? sanitizePresetList(entry) : [...part.presets];
     }
@@ -516,7 +539,7 @@ function writePreference(key: 'presets' | 'timerPrefs', value: ExercisePresetsMa
 
 export function savePresets(presetsMap: Partial<ExercisePresetsMap> | null | undefined): ExercisePresetsMap {
   const next = {} as ExercisePresetsMap;
-  for (const part of BODY_PARTS) {
+  for (const part of EXERCISE_GROUPS) {
     const entry = presetsMap?.[part.id];
     next[part.id] = Array.isArray(entry) ? sanitizePresetList(entry) : [...part.presets];
   }
@@ -526,10 +549,10 @@ export function savePresets(presetsMap: Partial<ExercisePresetsMap> | null | und
 
 export function addPresetExercise(
   presetsMap: ExercisePresetsMap | null | undefined,
-  bodyPart: BodyPartId,
+  bodyPart: ExerciseGroup,
   name: string
 ): PresetMutationResult {
-  if (!BODY_PART_MAP[bodyPart]) {
+  if (!EXERCISE_GROUP_MAP[bodyPart]) {
     return { presets: presetsMap || loadPresets(), added: false, reason: 'invalid_part' };
   }
   const trimmed = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
@@ -537,7 +560,7 @@ export function addPresetExercise(
     return { presets: presetsMap || loadPresets(), added: false, reason: 'empty' };
   }
   const base = presetsMap && typeof presetsMap === 'object' ? presetsMap : loadPresets();
-  const currentList = Array.isArray(base[bodyPart]) ? base[bodyPart] : [...BODY_PART_MAP[bodyPart].presets];
+  const currentList = Array.isArray(base[bodyPart]) ? base[bodyPart] : [...EXERCISE_GROUP_MAP[bodyPart].presets];
   const key = normalizePresetKey(trimmed);
   if (currentList.some((item) => normalizePresetKey(item) === key)) {
     return { presets: base, added: false, reason: 'duplicate' };
@@ -551,14 +574,14 @@ export function addPresetExercise(
 
 export function removePresetExercise(
   presetsMap: ExercisePresetsMap | null | undefined,
-  bodyPart: BodyPartId,
+  bodyPart: ExerciseGroup,
   name: string
 ): ExercisePresetsMap {
-  if (!BODY_PART_MAP[bodyPart]) {
+  if (!EXERCISE_GROUP_MAP[bodyPart]) {
     return presetsMap || loadPresets();
   }
   const base = presetsMap && typeof presetsMap === 'object' ? presetsMap : loadPresets();
-  const currentList = Array.isArray(base[bodyPart]) ? base[bodyPart] : [...BODY_PART_MAP[bodyPart].presets];
+  const currentList = Array.isArray(base[bodyPart]) ? base[bodyPart] : [...EXERCISE_GROUP_MAP[bodyPart].presets];
   const key = normalizePresetKey(name);
   const nextList = currentList.filter((item) => normalizePresetKey(item) !== key);
   return savePresets({
@@ -569,15 +592,15 @@ export function removePresetExercise(
 
 export function resetBodyPartPresets(
   presetsMap: ExercisePresetsMap | null | undefined,
-  bodyPart: BodyPartId
+  bodyPart: ExerciseGroup
 ): ExercisePresetsMap {
-  if (!BODY_PART_MAP[bodyPart]) {
+  if (!EXERCISE_GROUP_MAP[bodyPart]) {
     return presetsMap || loadPresets();
   }
   const base = presetsMap && typeof presetsMap === 'object' ? presetsMap : loadPresets();
   return savePresets({
     ...base,
-    [bodyPart]: [...BODY_PART_MAP[bodyPart].presets],
+    [bodyPart]: [...EXERCISE_GROUP_MAP[bodyPart].presets],
   });
 }
 
@@ -585,7 +608,7 @@ function generateId(): string {
   return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function createWorkoutCandidates(inputs: ReadonlyArray<WorkoutInput>): Workout[] {
+function createWorkoutCandidates(inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>): WorkoutRecord[] {
   const baseTime = Date.now();
   return (inputs || [])
     .map((input, idx) =>
@@ -598,13 +621,13 @@ function createWorkoutCandidates(inputs: ReadonlyArray<WorkoutInput>): Workout[]
         idx
       )
     )
-    .filter((w): w is Workout => w !== null);
+    .filter((w) => w !== null);
 }
 
 export function addWorkoutsBatch(
-  workouts: ReadonlyArray<Workout>,
-  inputs: ReadonlyArray<WorkoutInput>
-): { workouts: Workout[]; added: Workout[]; save: WorkoutSaveResult } {
+  workouts: ReadonlyArray<WorkoutRecord>,
+  inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>
+): { workouts: WorkoutRecord[]; added: WorkoutRecord[]; save: WorkoutSaveResult } {
   const candidates = createWorkoutCandidates(inputs);
   if (!candidates.length || candidates.length !== inputs.length) {
     return { workouts: [...workouts], added: [], save: { status: 'failed', message: '入力内容を確認してください。' } };
@@ -775,7 +798,7 @@ export function loadRealtimeDraft(): RealtimeDraft | null {
     if (!Array.isArray(obj.sets)) return null;
     const rawDate = typeof obj.date === 'string' ? obj.date.trim() : '';
     const date = isValidLocalDateString(rawDate) ? rawDate : undefined;
-    const bodyPart: BodyPartId = isBodyPartId(obj.bodyPart) ? obj.bodyPart : 'chest';
+    const bodyPart: ExerciseGroup = isBodyPartId(obj.bodyPart) ? obj.bodyPart : 'chest';
     const exerciseName = typeof obj.exerciseName === 'string' ? obj.exerciseName : '';
     const memo = typeof obj.memo === 'string' ? obj.memo : '';
     const sets: RealtimeSetRow[] = obj.sets.slice(0, maxSets).map(sanitizeRealtimeDraftRow);
@@ -819,8 +842,44 @@ export function clearRealtimeDraft(): void {
   }
 }
 
+export function loadCardioDraft(): CardioDraft | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(STORAGE_KEYS.cardioDraft);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as (Partial<CardioDraft> & { activity?: unknown; customName?: unknown }) | null;
+    if (!draft || (draft.date !== '' && !isValidLocalDateString(draft.date))) return null;
+    const exerciseName =
+      typeof draft.exerciseName === 'string' && draft.exerciseName.trim()
+        ? draft.exerciseName.trim()
+        : resolveLegacyCardioName(draft.activity, draft.customName);
+    return {
+      date: draft.date,
+      editingId: typeof draft.editingId === 'string' ? draft.editingId : null,
+      exerciseName,
+      minutes: typeof draft.minutes === 'string' ? draft.minutes : '',
+      kilometers: typeof draft.kilometers === 'string' ? draft.kilometers : '',
+      memo: typeof draft.memo === 'string' ? draft.memo : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCardioDraft(draft: CardioDraft | null): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    if (draft) storage.setItem(STORAGE_KEYS.cardioDraft, JSON.stringify(draft));
+    else storage.removeItem(STORAGE_KEYS.cardioDraft);
+  } catch (err) {
+    reportStorageError('cardioDraft', err);
+  }
+}
+
 export function addWorkout(
-  workouts: ReadonlyArray<Workout>,
+  workouts: ReadonlyArray<WorkoutRecord>,
   input: WorkoutInput
 ) {
   const result = addWorkoutsBatch(workouts, [input]);
@@ -828,21 +887,27 @@ export function addWorkout(
 }
 
 export function updateWorkout(
-  workouts: ReadonlyArray<Workout>,
+  workouts: ReadonlyArray<WorkoutRecord>,
   id: string,
-  input: Partial<WorkoutInput>,
-  additionalInputs: ReadonlyArray<WorkoutInput> = []
-): { workouts: Workout[]; updated: Workout | null; save: WorkoutSaveResult } {
+  input: Partial<WorkoutInput> | CardioWorkoutInput,
+  additionalInputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput> = []
+): { workouts: WorkoutRecord[]; updated: WorkoutRecord | null; save: WorkoutSaveResult } {
   const invalid: WorkoutSaveResult = { status: 'failed', message: '記録を更新できませんでした。編集対象と入力内容を確認してください。' };
   const next = [...workouts];
   const index = next.findIndex((item) => item.id === id);
   if (index < 0) return { workouts: next, updated: null, save: invalid };
 
   const original = next[index];
-  const updated = sanitizeWorkout({ ...original, ...input, id, createdAt: original.createdAt });
+  const editingCardio = 'kind' in input && input.kind === 'cardio';
+  if ((original.kind === 'cardio') !== editingCardio || (editingCardio && additionalInputs.length > 0)) {
+    return { workouts: next, updated: null, save: invalid };
+  }
+  const updated = sanitizeWorkout(editingCardio
+    ? { ...input, id, createdAt: original.createdAt }
+    : { ...original, ...input, id, createdAt: original.createdAt });
   const additional = createWorkoutCandidates(additionalInputs);
   // An edit must preserve every split record or leave the original intact.
-  if (!updated || additional.length !== additionalInputs.length) {
+  if (!updated || additional.length !== additionalInputs.length || additional.some((record) => record.kind === 'cardio')) {
     return { workouts: next, updated: null, save: invalid };
   }
 
@@ -853,7 +918,7 @@ export function updateWorkout(
   return { workouts: next, updated, save };
 }
 
-export function deleteWorkout(workouts: ReadonlyArray<Workout>, id: string) {
+export function deleteWorkout(workouts: ReadonlyArray<WorkoutRecord>, id: string) {
   const next = workouts.filter((item) => item.id !== id);
   const save = saveWorkouts(next, { isSample: false });
   return { workouts: save.status === 'failed' ? [...workouts] : next, save };
@@ -876,7 +941,7 @@ function sanitizeImportedPresets(rawPresets: unknown): Partial<ExercisePresetsMa
   const obj = rawPresets as Record<string, unknown>;
   const out: Partial<ExercisePresetsMap> = {};
   let hasAny = false;
-  for (const part of BODY_PARTS) {
+  for (const part of EXERCISE_GROUPS) {
     const entry = obj[part.id];
     if (Array.isArray(entry)) {
       out[part.id] = sanitizePresetList(entry);
@@ -909,7 +974,7 @@ function sanitizeImportedTimerPrefs(rawPrefs: unknown): TimerPrefs | null {
 }
 
 export function exportWorkoutsJson(
-  workouts: ReadonlyArray<Workout>,
+  workouts: ReadonlyArray<WorkoutRecord>,
   options?: { presets?: Partial<ExercisePresetsMap>; timerPrefs?: TimerPrefs }
 ): string {
   const payload: {
@@ -917,7 +982,7 @@ export function exportWorkoutsJson(
     version: number;
     schemaVersion: number;
     exportedAt: string;
-    workouts: ReadonlyArray<Workout>;
+    workouts: ReadonlyArray<WorkoutRecord>;
     presets?: Partial<ExercisePresetsMap>;
     timerPrefs?: TimerPrefs;
   } = {
@@ -925,7 +990,7 @@ export function exportWorkoutsJson(
     version: 2,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    workouts: workouts || [],
+    workouts: (workouts || []).map(encodeWorkout),
   };
   if (options && typeof options === 'object') {
     if (options.presets && typeof options.presets === 'object') {
@@ -938,7 +1003,7 @@ export function exportWorkoutsJson(
   return JSON.stringify(payload, null, 2);
 }
 
-type ValidateImportResult = { ok: true; workout: Workout } | { ok: false; reason: string };
+type ValidateImportResult = { ok: true; workout: WorkoutRecord } | { ok: false; reason: string };
 
 function validateImportWorkoutItem(item: unknown, fallbackIndex?: number): ValidateImportResult {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -949,6 +1014,15 @@ function validateImportWorkoutItem(item: unknown, fallbackIndex?: number): Valid
   const rawDate = typeof obj.date === 'string' ? obj.date.trim() : '';
   if (!isValidLocalDateString(rawDate)) {
     return { ok: false, reason: '日付が不正または未指定' };
+  }
+
+  if (obj.kind === 'cardio') {
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `${generateId()}_${fallbackIndex || 0}`;
+    const workout = sanitizeWorkout({ ...obj, id });
+    return workout ? { ok: true, workout } : { ok: false, reason: '有酸素の種目・時間・距離のいずれかが不正です' };
+  }
+  if (obj.kind !== undefined && obj.kind !== 'strength') {
+    return { ok: false, reason: '記録種別が不正です' };
   }
 
   if (!isBodyPartId(obj.bodyPart)) {
@@ -1067,7 +1141,7 @@ export function parseWorkoutsJson(jsonText: string): ParseWorkoutsResult {
     };
   }
 
-  const validItems: Workout[] = [];
+  const validItems: WorkoutRecord[] = [];
   const skippedReasons: string[] = [];
 
   items.forEach((item, idx) => {
@@ -1140,10 +1214,10 @@ export function applyImportedWorkouts(
 ): ApplyImportedWorkoutsResult {
   const resolvedMode: ImportMode = mode === 'replace' ? 'replace' : 'merge';
   const existingList = Array.isArray(existingWorkouts)
-    ? existingWorkouts.map((item, idx) => sanitizeWorkout(item, idx)).filter((w): w is Workout => w !== null)
+    ? existingWorkouts.map((item, idx) => sanitizeWorkout(item, idx)).filter((w) => w !== null)
     : [];
   const incomingList = Array.isArray(importedWorkouts)
-    ? importedWorkouts.map((item, idx) => sanitizeWorkout(item, idx)).filter((w): w is Workout => w !== null)
+    ? importedWorkouts.map((item, idx) => sanitizeWorkout(item, idx)).filter((w) => w !== null)
     : [];
 
   let duplicateCount = 0;
@@ -1172,7 +1246,7 @@ export function applyImportedWorkouts(
   };
 }
 
-export function importWorkoutsJson(jsonText: string): Workout[] {
+export function importWorkoutsJson(jsonText: string): WorkoutRecord[] {
   const parsed = parseWorkoutsJson(jsonText);
   if (!parsed.ok) {
     throw new Error(parsed.error);

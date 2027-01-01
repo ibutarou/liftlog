@@ -27,6 +27,7 @@ import type {
   ValidationResult,
   WeightSliderBounds,
   Workout,
+  WorkoutRecord,
   WorkoutWithMetrics,
 } from '@/types/workout';
 
@@ -133,11 +134,13 @@ export function calculateVolume(
   return Math.round(w * r * s * 10) / 10;
 }
 
-function isWorkoutLike(item: unknown): item is Workout {
+function isWorkoutLike(item: unknown): item is WorkoutRecord {
   return Boolean(item && typeof item === 'object' && !Array.isArray(item));
 }
 
-export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): Workout[] {
+export function sortWorkoutsChronological<T extends WorkoutRecord>(workouts: ReadonlyArray<T>): T[];
+export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): WorkoutRecord[];
+export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): WorkoutRecord[] {
   const safeList = Array.isArray(workouts) ? workouts.filter(isWorkoutLike) : [];
   return [...safeList].sort((a, b) => {
     const dateA = typeof a.date === 'string' ? a.date : '';
@@ -150,7 +153,7 @@ export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): Wor
   });
 }
 
-export function sortWorkoutsNewestFirst(workouts: ReadonlyArray<unknown>): Workout[] {
+export function sortWorkoutsNewestFirst<T extends WorkoutRecord>(workouts: ReadonlyArray<T>): T[] {
   return sortWorkoutsChronological(workouts).reverse();
 }
 
@@ -715,7 +718,7 @@ export function getBodyPartLabel(id: string): string {
  * Builds monthly calendar grid data and summary stats for a given year and 0-based monthIndex.
  */
 export function buildCalendarMonthData(
-  workouts: ReadonlyArray<Workout>,
+  workouts: ReadonlyArray<WorkoutRecord>,
   year: number,
   monthIndex: number,
   todayDate?: Date | number | string
@@ -729,6 +732,9 @@ export function buildCalendarMonthData(
       count: number;
       totalSets: number;
       totalVolume: number;
+      cardioMinutes: number;
+      cardioMeters: number;
+      hasCardio: boolean;
       bodyPartSet: Set<BodyPartId>;
     }
   >();
@@ -741,13 +747,22 @@ export function buildCalendarMonthData(
         count: 0,
         totalSets: 0,
         totalVolume: 0,
+        cardioMinutes: 0,
+        cardioMeters: 0,
+        hasCardio: false,
         bodyPartSet: new Set<BodyPartId>(),
       };
       byDate.set(w.date, entry);
     }
+    entry.count += 1;
+    if (w.kind === 'cardio') {
+      entry.hasCardio = true;
+      entry.cardioMinutes += w.durationMinutes ?? 0;
+      entry.cardioMeters += w.distanceMeters ?? 0;
+      continue;
+    }
     const sets = Math.max(0, Number(w.sets) || 0);
     const volume = calculateVolume(w.weight, w.reps, sets);
-    entry.count += 1;
     entry.totalSets += sets;
     entry.totalVolume = Math.round((entry.totalVolume + volume) * 10) / 10;
     if (w.bodyPart && BODY_PART_MAP[w.bodyPart]) {
@@ -768,6 +783,8 @@ export function buildCalendarMonthData(
   let trainedDaysCount = 0;
   let monthTotalWorkouts = 0;
   let monthTotalSets = 0;
+  let monthCardioMinutes = 0;
+  let monthCardioMeters = 0;
 
   const cursor = new Date(startDate);
   while (cursor <= endDate) {
@@ -778,6 +795,8 @@ export function buildCalendarMonthData(
     const count = dayStats ? dayStats.count : 0;
     const totalSets = dayStats ? dayStats.totalSets : 0;
     const totalVolume = dayStats ? dayStats.totalVolume : 0;
+    const cardioMinutes = dayStats?.cardioMinutes ?? 0;
+    const cardioMeters = dayStats?.cardioMeters ?? 0;
     const bodyParts: CalendarBodyPartBadge[] = dayStats
       ? BODY_PARTS.filter((bp) => dayStats.bodyPartSet.has(bp.id)).map((bp) => ({
           id: bp.id,
@@ -790,6 +809,8 @@ export function buildCalendarMonthData(
       if (count > 0) trainedDaysCount += 1;
       monthTotalWorkouts += count;
       monthTotalSets += totalSets;
+      monthCardioMinutes += cardioMinutes;
+      monthCardioMeters += cardioMeters;
     }
 
     cells.push({
@@ -800,6 +821,9 @@ export function buildCalendarMonthData(
       count,
       totalSets,
       totalVolume,
+      cardioMinutes,
+      cardioMeters,
+      hasCardio: dayStats?.hasCardio ?? false,
       bodyParts,
     });
 
@@ -813,6 +837,8 @@ export function buildCalendarMonthData(
     trainedDaysCount,
     monthTotalWorkouts,
     monthTotalSets,
+    monthCardioMinutes,
+    monthCardioMeters,
     cells,
   };
 }

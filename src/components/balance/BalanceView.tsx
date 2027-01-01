@@ -119,21 +119,6 @@ export function BalanceView({
             <div className="mini-stat-value">{trainedParts} / 6 部位</div>
           </div>
         </div>
-
-        <div className="advice-section">
-          <div className="analysis-line">
-            <h2 className="card-title-sm">バランスアドバイス</h2>
-            <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail('overview')}>詳細分析を見る ›</button>
-          </div>
-          <div id="balanceAdviceList" className="advice-grid">
-            {adviceList.map((item, idx) => (
-              <div key={idx} className={`advice-card is-${item.level}`}>
-                <div className="advice-title">{item.title}</div>
-                <p className="advice-body">{item.message}</p>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
 
       <div className="balance-grid">
@@ -190,7 +175,7 @@ export function BalanceView({
                   {balanceChartType === 'radar' ? <EmptyRadarIcon /> : <EmptyBarIcon />}
                 </div>
                 <p className="chart-empty-title">
-                  {stats.totalSets ? 'この期間は自重（0kg）のみです' : 'この期間の記録はありません'}
+                  {stats.totalSets ? 'この期間は自重（0kg）のみです' : 'この期間の筋トレの記録はありません'}
                 </p>
                 <p className="chart-empty-sub">
                   {stats.totalSets ? '週平均換算や直接セットで確認できます。' : '期間を切り替えるか、記録を追加してください。'}
@@ -249,6 +234,23 @@ export function BalanceView({
                   <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail(p.id)}>{p.label}の詳細を見る ›</button>
                 </div>
               </details>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="card advice-card-section">
+        <div className="advice-section">
+          <div className="analysis-line">
+            <h2 className="card-title-sm">バランスアドバイス</h2>
+            <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail('overview')}>詳細分析を見る ›</button>
+          </div>
+          <div id="balanceAdviceList" className="advice-grid">
+            {adviceList.map((item, idx) => (
+              <div key={idx} className={`advice-card is-${item.level}`}>
+                <div className="advice-title">{item.title}</div>
+                <p className="advice-body">{item.message}</p>
+              </div>
             ))}
           </div>
         </div>

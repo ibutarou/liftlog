@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildWorkoutsFromRealtimeSets, hasUnsavedWorkoutInput } from '@/lib/calculations';
+import { isStrengthWorkout } from '@/lib/cardio';
 import { CURRENT_SCHEMA_VERSION, STORAGE_KEYS } from '@/lib/constants';
 import {
   addPresetExercise,
@@ -17,6 +18,7 @@ import {
   importWorkoutsJson,
   isTutorialCompleted,
   isUsingSampleData,
+  loadCardioDraft,
   loadPlatePrefs,
   loadPresets,
   loadRealtimeDraft,
@@ -29,6 +31,7 @@ import {
   removePresetExercise,
   resetBodyPartPresets,
   sanitizeWorkout,
+  saveCardioDraft,
   savePlatePrefs,
   saveRealtimeDraft,
   saveTheme,
@@ -37,7 +40,7 @@ import {
   shouldShowTutorial,
   updateWorkout,
 } from '@/lib/storage';
-import type { StorageErrorInfo } from '@/types/workout';
+import type { CardioWorkoutInput, StorageErrorInfo } from '@/types/workout';
 
 function createMockStorage(initial: Record<string, string> = {}): Storage {
   const store = new Map<string, string>(Object.entries(initial));
@@ -74,6 +77,86 @@ function setGlobalLocalStorage(storage: Storage): void {
 describe('storage and JSON import/export', () => {
   beforeEach(() => {
     setGlobalLocalStorage(createMockStorage());
+  });
+
+  const cardio: CardioWorkoutInput = {
+    kind: 'cardio', exerciseName: 'ランニング', date: '2026-12-10',
+    durationMinutes: 30, distanceMeters: 5000, memo: '坂道',
+  };
+  const legacyStrength = {
+    id: 'old', date: cardio.date, bodyPart: 'legs', exerciseName: 'スクワット',
+    weight: 50, reps: 8, sets: 3, memo: '', createdAt: 1000,
+  };
+
+  it('loads a v2 record and round-trips mixed v3 history with merge and replace', () => {
+    localStorage.setItem(STORAGE_KEYS.meta, JSON.stringify({ initialized: true, schemaVersion: 2 }));
+    localStorage.setItem(STORAGE_KEYS.workouts, JSON.stringify([legacyStrength]));
+    const legacy = readWorkoutHistory();
+    expect(legacy.workouts).toEqual([legacyStrength]);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.workouts) ?? '')).toEqual([legacyStrength]);
+
+    const added = addWorkoutsBatch(legacy.workouts, [cardio, {
+      ...cardio, exerciseName: 'ウォーキング', durationMinutes: 20, distanceMeters: undefined,
+    }]);
+    expect(added.save.status).toBe('saved');
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.workouts) ?? '');
+    expect(stored[0].kind).toBe('strength');
+    expect(stored[2]).not.toHaveProperty('distanceMeters');
+
+    const parsed = parseWorkoutsJson(exportWorkoutsJson(loadWorkouts()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.workouts).toEqual(added.workouts);
+    expect(applyImportedWorkouts(loadWorkouts(), parsed.workouts).duplicateCount).toBe(3);
+    expect(applyImportedWorkouts([], parsed.workouts, 'replace').workouts).toEqual(added.workouts);
+  });
+
+  it('edits cardio in place and keeps drafts and history through failed writes', () => {
+    const { workouts, added } = addWorkoutsBatch([], [cardio]);
+    const id = added[0].id;
+    const draft = {
+      editingId: id, date: cardio.date, exerciseName: cardio.exerciseName,
+      minutes: '31', kilometers: '', memo: '編集',
+    };
+    saveCardioDraft(draft);
+    const setItem = localStorage.setItem.bind(localStorage);
+    const writes = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === STORAGE_KEYS.workouts) throw new Error('Storage unavailable');
+      setItem(key, value);
+    });
+    const edit = { ...cardio, durationMinutes: 31, distanceMeters: undefined, memo: '編集' };
+    expect(updateWorkout(workouts, id, edit).save.status).toBe('failed');
+    expect(loadCardioDraft()).toEqual(draft);
+    expect(loadWorkouts()).toEqual(workouts);
+    writes.mockRestore();
+
+    const updated = updateWorkout(workouts, id, edit);
+    expect(updated.updated).toMatchObject({ id, createdAt: added[0].createdAt, durationMinutes: 31, memo: '編集' });
+    expect(updated.updated).not.toHaveProperty('distanceMeters');
+    expect(updateWorkout(updated.workouts, id, { weight: 30 }).save.status).toBe('failed');
+    expect(deleteWorkout(updated.workouts, id).workouts).toEqual([]);
+  });
+
+  it('can clear time on edit and round-trip the distance-only record without a duration', () => {
+    const { workouts, added } = addWorkoutsBatch([], [cardio]);
+    const id = added[0].id;
+    const edit = { ...cardio, durationMinutes: undefined };
+    const updated = updateWorkout(workouts, id, edit);
+    expect(updated.save.status).toBe('saved');
+    expect(loadWorkouts()[0]).toMatchObject({ id, distanceMeters: 5000 });
+    expect(loadWorkouts()[0]).not.toHaveProperty('durationMinutes');
+    expect(parseWorkoutsJson(exportWorkoutsJson(loadWorkouts()))).toMatchObject({ ok: true, workouts: updated.workouts });
+    expect(addWorkoutsBatch(updated.workouts, [edit]).save.status).toBe('saved');
+    expect(addWorkoutsBatch([], [{ ...edit, distanceMeters: undefined }]).save.status).toBe('failed');
+  });
+
+  it('rejects unknown kinds and invalid cardio in stored history', () => {
+    for (const invalid of [{ ...legacyStrength, kind: 'unknown' }, { ...cardio, durationMinutes: 0 }, { ...cardio, distanceMeters: -5 }]) {
+      const raw = JSON.stringify([legacyStrength, invalid]);
+      localStorage.setItem(STORAGE_KEYS.workouts, raw);
+      expect(readWorkoutHistory(false).error).toBeTruthy();
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBe(raw);
+      expect(parseWorkoutsJson(raw)).toMatchObject({ ok: true, validCount: 1, skippedCount: 1 });
+    }
   });
 
   it('First-time visit seeds sample data and enables tutorial, then finishTutorialAndClearSample deletes sample permanently', () => {
@@ -126,6 +209,51 @@ describe('storage and JSON import/export', () => {
     const res = finishTutorialAndClearSample();
     expect(res.clearedSample).toBe(false);
     expect(res.workouts.length).toBe(1);
+  });
+
+  it('migrates legacy cardio records and drafts containing activity fields cleanly', () => {
+    const legacyCardioJson = JSON.stringify([
+      { id: 'c_old', kind: 'cardio', activity: 'run', exerciseName: 'ランニング', date: '2026-12-10', durationMinutes: 30, distanceMeters: 5000, memo: '', createdAt: 10 },
+      { id: 'c_old_noname', kind: 'cardio', activity: 'bike', date: '2026-12-11', durationMinutes: 25, memo: '', createdAt: 11 },
+    ]);
+    const parsed = parseWorkoutsJson(legacyCardioJson);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.workouts[0]).toMatchObject({ id: 'c_old', kind: 'cardio', exerciseName: 'ランニング', durationMinutes: 30, distanceMeters: 5000 });
+      expect(parsed.workouts[0]).not.toHaveProperty('activity');
+      expect(parsed.workouts[1]).toMatchObject({ id: 'c_old_noname', kind: 'cardio', exerciseName: 'バイク', durationMinutes: 25 });
+    }
+
+    localStorage.setItem(STORAGE_KEYS.cardioDraft, JSON.stringify({
+      editingId: null,
+      date: '2026-12-10',
+      activity: 'other',
+      customName: '水泳',
+      minutes: '20',
+      kilometers: '',
+      memo: '',
+      completed: true,
+    }));
+    expect(loadCardioDraft()).toEqual({
+      editingId: null,
+      date: '2026-12-10',
+      exerciseName: '水泳',
+      minutes: '20',
+      kilometers: '',
+      memo: '',
+    });
+  });
+
+  it('keeps cardio shortcuts independent from strength presets', () => {
+    localStorage.setItem(STORAGE_KEYS.presets, JSON.stringify({ chest: ['胸種目'] }));
+    const old = loadPresets();
+    expect(old.cardio).toEqual(['ウォーキング', 'ランニング', 'バイク']);
+    const next = addPresetExercise(old, 'cardio', '水泳').presets;
+    expect(loadPresets().cardio).toContain('水泳');
+    expect(next.chest).toEqual(['胸種目']);
+    const parsed = parseWorkoutsJson(exportWorkoutsJson([{ ...legacyStrength, bodyPart: 'legs' }], { presets: next }));
+    expect(parsed).toMatchObject({ ok: true, importedPresets: { cardio: next.cardio } });
+    expect(resetBodyPartPresets(next, 'cardio')).toEqual(old);
   });
 
   it('Preset exercise management supports load, add, duplicate rejection, full removal, and per-part reset', () => {
@@ -186,7 +314,7 @@ describe('storage and JSON import/export', () => {
       expect(saved).toEqual(result.workouts);
       expect(saved).toContainEqual(other);
       expect(new Set(saved.map((w) => w.id)).size).toBe(saved.length);
-      const edited = saved.filter((w) => w.id !== other.id);
+      const edited = saved.filter(isStrengthWorkout).filter((w) => w.id !== other.id);
       expect(edited).toHaveLength(records);
       expect(edited[0]).toEqual({ ...original, ...first });
       expect(edited).toMatchObject(built.records);
@@ -397,7 +525,7 @@ describe('storage and JSON import/export', () => {
       sets: 3,
     });
     expect(valid?.date).toBe('2026-11-30');
-    expect(valid?.weight).toBe(60);
+    expect(valid).toHaveProperty('weight', 60);
   });
 
   it('parseWorkoutsJson validates syntax, structure, and required workout fields strictly', () => {
@@ -420,7 +548,7 @@ describe('storage and JSON import/export', () => {
       expect(resWrapper.validCount).toBe(1);
       expect(resWrapper.skippedCount).toBe(0);
       expect(resWrapper.workouts[0].id).toBe('imp_1');
-      expect(resWrapper.workouts[0].weight).toBe(82.5);
+      expect(resWrapper.workouts.filter(isStrengthWorkout)[0].weight).toBe(82.5);
     }
 
     const mixed = parseWorkoutsJson(
@@ -570,7 +698,7 @@ describe('storage and JSON import/export', () => {
 
     const loaded = loadWorkouts();
     expect(loaded.length).toBe(1);
-    expect(loaded[0].weight).toBe(0);
+    expect(loaded[0]).toHaveProperty('weight', 0);
     expect(loaded[0].exerciseName).toBe('懸垂（チンニング）');
     expect(getSchemaVersion()).toBe(CURRENT_SCHEMA_VERSION);
     expect(isTutorialCompleted()).toBe(true);
@@ -610,7 +738,7 @@ describe('storage and JSON import/export', () => {
       const recovered = readWorkoutHistory(false);
       expect(recovered.workouts).toEqual(history);
       expect(addWorkoutsBatch(recovered.workouts, [incoming]).save.status).toBe('saved');
-      expect(loadWorkouts().map((item) => item.weight)).toEqual([60, 65]);
+      expect(loadWorkouts().filter(isStrengthWorkout).map((item) => item.weight)).toEqual([60, 65]);
     });
 
     it('does not seed or overwrite history when reads fail or the history is invalid', () => {
@@ -710,7 +838,7 @@ describe('storage and JSON import/export', () => {
     expect(received.length).toBe(1);
   });
 
-  it('exportWorkoutsJson v2 bundles presets & timerPrefs and parseWorkoutsJson / applyImportedSettings restore them alongside 0kg bodyweight', () => {
+  it('exportWorkoutsJson bundles presets & timerPrefs and parseWorkoutsJson / applyImportedSettings restore them alongside 0kg bodyweight', () => {
     setGlobalLocalStorage(
       createMockStorage({
         [STORAGE_KEYS.workouts]: JSON.stringify([]),
@@ -740,12 +868,12 @@ describe('storage and JSON import/export', () => {
 
     const parsedObj = JSON.parse(exportedJson) as { version: number; schemaVersion: number };
     expect(parsedObj.version).toBe(2);
-    expect(parsedObj.schemaVersion).toBe(2);
+    expect(parsedObj.schemaVersion).toBe(3);
 
     const parsed = parseWorkoutsJson(exportedJson);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(parsed.workouts[0].weight).toBe(0);
+      expect(parsed.workouts.filter(isStrengthWorkout)[0].weight).toBe(0);
       expect(parsed.hasSettings).toBe(true);
       expect(parsed.importedPresets?.chest?.includes('カスタム胸種目')).toBe(true);
       expect(parsed.importedTimerPrefs).toEqual({ durationSec: 120, muted: true, autoStart: false });
