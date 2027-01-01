@@ -32,6 +32,7 @@ export interface BodyPartConfig {
 export interface PeriodOption {
   value: PeriodValue;
   label: string;
+  shortLabel: string;
 }
 
 interface WorkoutRecordFields {

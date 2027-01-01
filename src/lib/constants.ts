@@ -64,10 +64,10 @@ export const EXERCISE_GROUPS = [...BODY_PARTS, CARDIO_GROUP];
 export const EXERCISE_GROUP_MAP = { ...BODY_PART_MAP, cardio: CARDIO_GROUP };
 
 export const PERIOD_OPTIONS: readonly PeriodOption[] = [
-  { value: 7, label: '直近7日' },
-  { value: 14, label: '直近14日' },
-  { value: 30, label: '直近30日' },
-  { value: 'all', label: '全期間' },
+  { value: 7, label: '直近7日', shortLabel: '7日' },
+  { value: 14, label: '直近14日', shortLabel: '14日' },
+  { value: 30, label: '直近30日', shortLabel: '30日' },
+  { value: 'all', label: '全期間', shortLabel: '全期間' },
 ] as const;
 
 export const STORAGE_KEYS = {

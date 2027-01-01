@@ -86,19 +86,20 @@ export function BalanceView({
           <h1 id="balance-heading" className="card-title">
             部位バランス
           </h1>
-          <div id="periodFilterGroup" className="segmented-control" role="group" aria-label="集計期間を選択">
+          <div id="periodFilterGroup" className="period-pills" role="group" aria-label="集計期間を選択">
             {PERIOD_OPTIONS.map((opt) => {
               const active = String(opt.value) === String(balancePeriod);
               return (
                 <button
                   key={String(opt.value)}
                   type="button"
-                  className={`segment-btn${active ? ' is-active' : ''}`}
+                  className={`period-pill-btn${active ? ' is-active' : ''}`}
                   data-period={opt.value}
+                  aria-label={opt.label}
                   aria-pressed={active}
                   onClick={() => onChangeBalancePeriod(opt.value)}
                 >
-                  {opt.label}
+                  {opt.shortLabel}
                 </button>
               );
             })}
@@ -108,50 +109,63 @@ export function BalanceView({
         <div id="balanceSummaryStrip" className="balance-summary-strip">
           <div className="mini-stat">
             <div className="mini-stat-label">実施セット数</div>
-            <div className="mini-stat-value">{stats.totalSets} セット</div>
+            <div className="mini-stat-value">
+              <span className="mini-stat-num">{stats.totalSets}</span>
+              <span className="mini-stat-unit">セット</span>
+            </div>
           </div>
           <div className="mini-stat">
             <div className="mini-stat-label">実施日数</div>
-            <div className="mini-stat-value">{stats.trainingDays} 日</div>
+            <div className="mini-stat-value">
+              <span className="mini-stat-num">{stats.trainingDays}</span>
+              <span className="mini-stat-unit">日</span>
+            </div>
           </div>
           <div className="mini-stat">
             <div className="mini-stat-label">関与部位数</div>
-            <div className="mini-stat-value">{trainedParts} / 6 部位</div>
+            <div className="mini-stat-value">
+              <span className="mini-stat-num">{trainedParts}</span>
+              <span className="mini-stat-unit">/ 6 部位</span>
+            </div>
           </div>
         </div>
       </div>
 
       <div className="balance-grid">
         <div className="card">
-          <div className="card-header-row wrap-gap">
+          <div className="card-header-row wrap-gap balance-chart-header">
             <h2 className="card-title-sm">部位別チャート</h2>
-            <div className="segmented-control-sm" role="group" aria-label="グラフ形式">
+            <div className="chart-type-toggle" role="group" aria-label="グラフ形式">
               <button
                 type="button"
-                className={`segment-btn${balanceChartType === 'radar' ? ' is-active' : ''}`}
+                className={`chart-type-btn${balanceChartType === 'radar' ? ' is-active' : ''}`}
                 data-balance-chart="radar"
+                aria-label="レーダーチャート"
+                title="レーダー"
                 aria-pressed={balanceChartType === 'radar'}
                 onClick={() => onChangeBalanceChartType('radar')}
               >
-                レーダー
+                <EmptyRadarIcon />
               </button>
               <button
                 type="button"
-                className={`segment-btn${balanceChartType === 'bar' ? ' is-active' : ''}`}
+                className={`chart-type-btn${balanceChartType === 'bar' ? ' is-active' : ''}`}
                 data-balance-chart="bar"
+                aria-label="棒グラフ"
+                title="棒グラフ"
                 aria-pressed={balanceChartType === 'bar'}
                 onClick={() => onChangeBalanceChartType('bar')}
               >
-                棒グラフ
+                <EmptyBarIcon />
               </button>
             </div>
           </div>
-          <div className="segmented-control-sm balance-metrics" role="group" aria-label="表示数値">
+          <div className="underline-tabs balance-metrics" role="group" aria-label="表示数値">
             {(Object.keys(METRIC_LABELS) as BalanceMetric[]).map((metric) => (
               <button
                 key={metric}
                 type="button"
-                className={`segment-btn${balanceMetric === metric ? ' is-active' : ''}`}
+                className={`underline-tab-btn${balanceMetric === metric ? ' is-active' : ''}`}
                 data-balance-metric={metric}
                 aria-pressed={balanceMetric === metric}
                 onClick={() => onChangeBalanceMetric(metric)}

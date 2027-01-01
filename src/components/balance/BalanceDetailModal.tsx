@@ -37,10 +37,21 @@ export function BalanceDetailModal(props: Props) {
           <h2 className="modal-title">詳細分析</h2>
           <button ref={initialFocusRef} className="modal-close-btn" aria-label="閉じる" onClick={props.onClose}>×</button>
         </div>
-        <div className="segmented-control-sm" role="group" aria-label="詳細の集計期間">
-          {PERIOD_OPTIONS.map(({value,label}) => (
-            <button className="segment-btn" key={value} aria-pressed={value === props.period}
-              onClick={() => { props.onPeriod(value); scrollContainerRef.current?.scrollTo(0,0); }}>{label}</button>
+        <div className="period-pills analysis-period-pills" role="group" aria-label="詳細の集計期間">
+          {PERIOD_OPTIONS.map(({ value, label, shortLabel }) => (
+            <button
+              type="button"
+              className={`period-pill-btn${value === props.period ? ' is-active' : ''}`}
+              key={value}
+              aria-label={label}
+              aria-pressed={value === props.period}
+              onClick={() => {
+                props.onPeriod(value);
+                scrollContainerRef.current?.scrollTo(0, 0);
+              }}
+            >
+              {shortLabel}
+            </button>
           ))}
         </div>
         <Analysis {...props} scrollRef={scrollContainerRef} />

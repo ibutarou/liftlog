@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CardioGrowthChart } from '@/components/growth/CardioGrowthChart';
 import { GrowthChart } from '@/components/growth/GrowthChart';
+import { ChevronDownIcon } from '@/components/icons/UiIcons';
 import {
   formatWeightDisplay,
   getExerciseHistoryForPeriod,
@@ -177,78 +178,45 @@ export function GrowthView({
           <h1 id="growth-heading" className="card-title">
             成長グラフ
           </h1>
-          <div className="growth-toolbar-controls">
-            <div id="growthPeriodFilterGroup" className="segmented-control" role="group" aria-label="表示期間を選択">
-              {PERIOD_OPTIONS.map((opt) => {
-                const active = String(opt.value) === String(growthPeriod);
-                return (
-                  <button
-                    key={String(opt.value)}
-                    type="button"
-                    className={`segment-btn${active ? ' is-active' : ''}`}
-                    data-growth-period={opt.value}
-                    aria-pressed={active}
-                    onClick={() => onChangeGrowthPeriod(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            {isCardio ? (
-              <div className="metric-toggle" role="group" aria-label="有酸素の表示指標を切り替え">
-                {(
-                  [
-                    ['distance', '距離 (km)'],
-                    ['duration', '時間 (分)'],
-                    ['pace', 'ペース'],
-                  ] as const
-                ).map(([metricId, label]) => (
-                  <button
-                    key={metricId}
-                    type="button"
-                    className={`segment-btn${cardioGrowthMetric === metricId ? ' is-active' : ''}`}
-                    data-cardio-growth-metric={metricId}
-                    aria-pressed={cardioGrowthMetric === metricId}
-                    onClick={() => onChangeCardioGrowthMetric(metricId)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="metric-toggle" role="group" aria-label="表示指標を切り替え">
+          <div id="growthPeriodFilterGroup" className="period-pills" role="group" aria-label="表示期間を選択">
+            {PERIOD_OPTIONS.map((opt) => {
+              const active = String(opt.value) === String(growthPeriod);
+              return (
                 <button
+                  key={String(opt.value)}
                   type="button"
-                  className={`segment-btn${growthMetric === 'oneRM' ? ' is-active' : ''}`}
-                  data-growth-metric="oneRM"
-                  aria-pressed={growthMetric === 'oneRM'}
-                  onClick={() => onChangeGrowthMetric('oneRM')}
+                  className={`period-pill-btn${active ? ' is-active' : ''}`}
+                  data-growth-period={opt.value}
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  onClick={() => onChangeGrowthPeriod(opt.value)}
                 >
-                  推定1RM (kg)
+                  {opt.shortLabel}
                 </button>
-                <button
-                  type="button"
-                  className={`segment-btn${growthMetric === 'volume' ? ' is-active' : ''}`}
-                  data-growth-metric="volume"
-                  aria-pressed={growthMetric === 'volume'}
-                  onClick={() => onChangeGrowthMetric('volume')}
-                >
-                  総ボリューム (kg)
-                </button>
-              </div>
-            )}
+              );
+            })}
           </div>
         </div>
 
         <div className="exercise-picker-row">
           <div className="exercise-select-wrap">
+            {resolvedExercise ? (
+              <span
+                className={`part-dot exercise-select-dot${resolvedExercise.kind === 'cardio' ? ' is-cardio-dot' : ''}`}
+                style={
+                  resolvedExercise.kind === 'cardio'
+                    ? undefined
+                    : { background: EXERCISE_GROUP_MAP[resolvedExercise.group]?.color }
+                }
+                aria-hidden="true"
+              />
+            ) : null}
             <label htmlFor="growthExerciseSelect" className="sr-only">
               種目を選択
             </label>
             <select
               id="growthExerciseSelect"
-              className="field-input growth-exercise-select"
+              className={`growth-exercise-select${resolvedExercise ? ' has-dot' : ''}`}
               value={resolvedExercise?.key ?? ''}
               onChange={(ev) => onSelectExercise(ev.target.value)}
             >
@@ -265,6 +233,9 @@ export function GrowthView({
                 })
               )}
             </select>
+            <span className="exercise-select-chevron" aria-hidden="true">
+              <ChevronDownIcon />
+            </span>
           </div>
         </div>
 
@@ -431,6 +402,49 @@ export function GrowthView({
         </div>
 
         <div className="chart-panel">
+          {isCardio ? (
+            <div className="underline-tabs chart-metric-tabs" role="group" aria-label="有酸素の表示指標を切り替え">
+              {(
+                [
+                  ['distance', '距離'],
+                  ['duration', '時間'],
+                  ['pace', 'ペース'],
+                ] as const
+              ).map(([metricId, label]) => (
+                <button
+                  key={metricId}
+                  type="button"
+                  className={`underline-tab-btn${cardioGrowthMetric === metricId ? ' is-active' : ''}`}
+                  data-cardio-growth-metric={metricId}
+                  aria-pressed={cardioGrowthMetric === metricId}
+                  onClick={() => onChangeCardioGrowthMetric(metricId)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="underline-tabs chart-metric-tabs" role="group" aria-label="表示指標を切り替え">
+              <button
+                type="button"
+                className={`underline-tab-btn${growthMetric === 'oneRM' ? ' is-active' : ''}`}
+                data-growth-metric="oneRM"
+                aria-pressed={growthMetric === 'oneRM'}
+                onClick={() => onChangeGrowthMetric('oneRM')}
+              >
+                推定1RM
+              </button>
+              <button
+                type="button"
+                className={`underline-tab-btn${growthMetric === 'volume' ? ' is-active' : ''}`}
+                data-growth-metric="volume"
+                aria-pressed={growthMetric === 'volume'}
+                onClick={() => onChangeGrowthMetric('volume')}
+              >
+                総ボリューム
+              </button>
+            </div>
+          )}
           <div className="chart-legend-row">
             <span className="legend-item">
               <span className="legend-dot is-indigo" />
