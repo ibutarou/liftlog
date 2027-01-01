@@ -32,6 +32,7 @@ import type {
   WorkoutRecord,
   CardioWorkoutInput,
   WorkoutSaveResult,
+  WorkoutSortOrder,
 } from '@/types/workout';
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -119,6 +120,37 @@ function isBodyPartId(value: unknown): value is BodyPartId {
   return typeof value === 'string' && value in BODY_PART_MAP;
 }
 
+const MAX_SORT_ORDER_DEPTH = 64;
+
+function parseWorkoutSortOrder(
+  raw: unknown
+): { valid: true; order?: WorkoutSortOrder } | { valid: false } {
+  if (raw === undefined) return { valid: true };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { valid: false };
+  const obj = raw as Record<string, unknown>;
+  const hasCreatedAt =
+    obj.createdAt !== null &&
+    obj.createdAt !== undefined &&
+    typeof obj.createdAt !== 'boolean' &&
+    String(obj.createdAt).trim() !== '';
+  const createdAt = hasCreatedAt ? Number(obj.createdAt) : NaN;
+  const originId = typeof obj.originId === 'string' ? obj.originId.trim() : '';
+  if (!Number.isFinite(createdAt) || !originId || !Array.isArray(obj.path)) {
+    return { valid: false };
+  }
+  if (obj.path.length === 0 || obj.path.length > MAX_SORT_ORDER_DEPTH) {
+    return { valid: false };
+  }
+  const path: number[] = [];
+  for (const segment of obj.path) {
+    if (typeof segment !== 'number' || !Number.isSafeInteger(segment) || segment < 0) {
+      return { valid: false };
+    }
+    path.push(segment);
+  }
+  return { valid: true, order: { createdAt, originId, path } };
+}
+
 export function sanitizeWorkout(item: unknown, fallbackIndex?: number): WorkoutRecord | null {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
   const obj = item as Record<string, unknown>;
@@ -126,13 +158,15 @@ export function sanitizeWorkout(item: unknown, fallbackIndex?: number): WorkoutR
   const date = isValidLocalDateString(rawDate) ? rawDate : null;
   const rawName = typeof obj.exerciseName === 'string' ? obj.exerciseName.trim() : '';
   const exerciseName = rawName || (obj.kind === 'cardio' ? resolveLegacyCardioName(obj.activity) : '');
-  if (!date || !exerciseName) return null;
+  const parsedOrder = parseWorkoutSortOrder(obj.order);
+  if (!date || !exerciseName || !parsedOrder.valid) return null;
   const fields = {
     id: typeof obj.id === 'string' && obj.id ? obj.id : `w_${Date.now()}_${fallbackIndex || 0}`,
     date,
     exerciseName,
     memo: typeof obj.memo === 'string' ? obj.memo.trim() : '',
     createdAt: Number.isFinite(Number(obj.createdAt)) ? Number(obj.createdAt) : Date.now(),
+    ...(parsedOrder.order ? { order: parsedOrder.order } : {}),
   };
 
   if (obj.kind === 'cardio') {
@@ -924,10 +958,33 @@ export function updateWorkout(
   if ((original.kind === 'cardio') !== editingCardio || (editingCardio && additionalInputs.length > 0)) {
     return { workouts: next, updated: null, save: invalid };
   }
-  const updated = sanitizeWorkout(editingCardio
-    ? { ...input, id, createdAt: original.createdAt }
-    : { ...original, ...input, id, createdAt: original.createdAt });
-  const additional = createWorkoutCandidates(additionalInputs);
+  const splitAnchor =
+    additionalInputs.length > 0
+      ? {
+          createdAt: original.order?.createdAt ?? original.createdAt,
+          originId: original.order?.originId ?? original.id,
+          path: original.order?.path ?? [],
+        }
+      : null;
+  const firstOrder = splitAnchor
+    ? { createdAt: splitAnchor.createdAt, originId: splitAnchor.originId, path: [...splitAnchor.path, 0] }
+    : original.order;
+  const updated = sanitizeWorkout(
+    editingCardio
+      ? { ...input, id, createdAt: original.createdAt, ...(original.order ? { order: original.order } : {}) }
+      : { ...original, ...input, id, createdAt: original.createdAt, ...(firstOrder ? { order: firstOrder } : {}) }
+  );
+  const additionalWithOrder = splitAnchor
+    ? additionalInputs.map((entry, idx) => ({
+        ...entry,
+        order: {
+          createdAt: splitAnchor.createdAt,
+          originId: splitAnchor.originId,
+          path: [...splitAnchor.path, idx + 1],
+        },
+      }))
+    : additionalInputs;
+  const additional = createWorkoutCandidates(additionalWithOrder);
   // An edit must preserve every split record or leave the original intact.
   if (!updated || additional.length !== additionalInputs.length || additional.some((record) => record.kind === 'cardio')) {
     return { workouts: next, updated: null, save: invalid };
@@ -1095,6 +1152,11 @@ function validateImportWorkoutItem(item: unknown, fallbackIndex?: number): Valid
     Number.isFinite(Number(obj.createdAt));
   const createdAt = hasCreatedAt ? Number(obj.createdAt) : Date.now() + (fallbackIndex || 0);
 
+  const parsedOrder = parseWorkoutSortOrder(obj.order);
+  if (!parsedOrder.valid) {
+    return { ok: false, reason: '並び順情報が不正です' };
+  }
+
   return {
     ok: true,
     workout: {
@@ -1107,6 +1169,7 @@ function validateImportWorkoutItem(item: unknown, fallbackIndex?: number): Valid
       sets,
       memo: typeof obj.memo === 'string' ? obj.memo.trim() : '',
       createdAt,
+      ...(parsedOrder.order ? { order: parsedOrder.order } : {}),
     },
   };
 }

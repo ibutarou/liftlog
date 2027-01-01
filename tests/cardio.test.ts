@@ -184,6 +184,48 @@ describe('cardio growth analytics', () => {
     expect(list.map((item) => item.key)).toEqual(['cardio:ウォーキング', 'cardio:ランニング', 'strength:ランニング']);
   });
 
+  it('tracks unique sessionDays separately from recordCount and detects multiple strength body parts (#8)', () => {
+    const multiRecords: Array<Workout | CardioWorkout> = [
+      { id: 'b1', date: '2026-12-05', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 2, memo: '', createdAt: 1 },
+      { id: 'b2', date: '2026-12-20', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 65, reps: 8, sets: 3, memo: '', createdAt: 2 },
+      { id: 'b3', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 60, reps: 10, sets: 1, memo: '', createdAt: 3 },
+      { id: 'b4', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 65, reps: 10, sets: 1, memo: '', createdAt: 4 },
+      { id: 'b5', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 80, reps: 8, sets: 1, memo: '', createdAt: 5 },
+      { id: 'm1', date: '2026-12-10', bodyPart: 'chest', exerciseName: 'ディップス', weight: 0, reps: 10, sets: 3, memo: '', createdAt: 6 },
+      { id: 'm2', date: '2026-12-15', bodyPart: 'arms', exerciseName: 'ディップス', weight: 0, reps: 12, sets: 3, memo: '', createdAt: 7 },
+      { id: 'c1', kind: 'cardio', date: '2027-01-01', exerciseName: 'ランニング', distanceMeters: 5000, memo: '', createdAt: 8 },
+      { id: 'c2', kind: 'cardio', date: '2027-01-01', exerciseName: 'ランニング', durationMinutes: 30, memo: '', createdAt: 9 },
+    ];
+
+    const summaries = getGrowthExercises(multiRecords);
+    const bench = summaries.find((s) => s.key === 'strength:ベンチプレス');
+    expect(bench).toMatchObject({
+      sessionDays: 3,
+      count: 3,
+      recordCount: 5,
+      hasMultipleGroups: false,
+      group: 'chest',
+    });
+
+    const dips = summaries.find((s) => s.key === 'strength:ディップス');
+    expect(dips).toMatchObject({
+      sessionDays: 2,
+      count: 2,
+      recordCount: 2,
+      hasMultipleGroups: true,
+      group: 'arms',
+    });
+
+    const runSummary = summaries.find((s) => s.key === 'cardio:ランニング');
+    expect(runSummary).toMatchObject({
+      sessionDays: 1,
+      count: 1,
+      recordCount: 2,
+      hasMultipleGroups: false,
+      group: 'cardio',
+    });
+  });
+
   it('aggregates same-day cardio sessions and tracks distance, duration, and pace PRs', () => {
     const history = getCardioExerciseHistoryWithPR(runs, 'ランニング');
     expect(history.totalSessions).toBe(3);

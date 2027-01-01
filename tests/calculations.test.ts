@@ -1177,4 +1177,69 @@ describe('calculations and chart helpers', () => {
     expect(fastIds.has('bw1')).toBe(false);
     expect(fastIds.has('bw2')).toBe(false);
   });
+
+  it('sortWorkoutsChronological respects split order paths ahead of later createdAt timestamps', () => {
+    const records: Workout[] = [
+      {
+        id: 'later',
+        date: '2027-01-01',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        weight: 80,
+        reps: 8,
+        sets: 1,
+        memo: '',
+        createdAt: 2000,
+      },
+      {
+        id: 'split_child',
+        date: '2027-01-01',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        weight: 65,
+        reps: 10,
+        sets: 1,
+        memo: '',
+        createdAt: 999999,
+        order: { createdAt: 1000, originId: 'first', path: [1] },
+      },
+      {
+        id: 'first',
+        date: '2027-01-01',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        weight: 60,
+        reps: 10,
+        sets: 1,
+        memo: '',
+        createdAt: 1000,
+        order: { createdAt: 1000, originId: 'first', path: [0] },
+      },
+      {
+        id: 'nested_split',
+        date: '2027-01-01',
+        bodyPart: 'chest',
+        exerciseName: 'ベンチプレス',
+        weight: 67.5,
+        reps: 9,
+        sets: 1,
+        memo: '',
+        createdAt: 1000000,
+        order: { createdAt: 1000, originId: 'first', path: [1, 1] },
+      },
+    ];
+
+    expect(sortWorkoutsChronological(records).map((r) => r.id)).toEqual([
+      'first',
+      'split_child',
+      'nested_split',
+      'later',
+    ]);
+    expect(getPreviousSessionSets(records, 'ベンチプレス', '2027-01-02')?.sets).toEqual([
+      { weight: 60, reps: 10 },
+      { weight: 65, reps: 10 },
+      { weight: 67.5, reps: 9 },
+      { weight: 80, reps: 8 },
+    ]);
+  });
 });

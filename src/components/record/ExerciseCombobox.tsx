@@ -3,17 +3,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckIcon, ChevronDownIcon } from '@/components/icons/UiIcons';
 import { normalizeExerciseName, normalizeForSearch } from '@/lib/calculations';
-import { BODY_PARTS, EXERCISE_GROUPS, EXERCISE_GROUP_MAP } from '@/lib/constants';
+import { EXERCISE_GROUP_MAP } from '@/lib/constants';
+import {
+  buildExerciseOptions,
+  resolveTypedExerciseSubmission,
+  type ExerciseOption,
+} from '@/lib/exerciseSearch';
 import type { ExerciseGroup, ExercisePresetsMap, WorkoutRecord } from '@/types/workout';
-
-interface ExerciseOption {
-  name: string;
-  normalized: string;
-  searchKey: string;
-  group: 'current' | 'other';
-  bodyPart: ExerciseGroup;
-  isPreset: boolean;
-}
 
 interface ExerciseComboboxProps {
   submitLabel?: '開始' | '変更';
@@ -40,79 +36,33 @@ export function ExerciseCombobox({
 }: ExerciseComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showAllOnOpen, setShowAllOnOpen] = useState(false);
+  const [ambiguousMatches, setAmbiguousMatches] = useState<ExerciseOption[] | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const listboxId = 'exerciseSuggestionsList';
   const optionIdPrefix = useId();
 
-  const allOptions = useMemo<ExerciseOption[]>(() => {
-    const seen = new Set<string>();
-    const options: ExerciseOption[] = [];
+  const allOptions = useMemo<ExerciseOption[]>(
+    () =>
+      buildExerciseOptions({
+        selectedBodyPart,
+        exercisePresets,
+        workouts,
+        restrictKind,
+      }),
+    [exercisePresets, restrictKind, selectedBodyPart, workouts]
+  );
 
-    const appendPartOptions = (partId: ExerciseGroup, group: 'current' | 'other') => {
-      const kindKey = partId === 'cardio' ? 'cardio' : 'strength';
-      const partObj = EXERCISE_GROUP_MAP[partId];
-      const presetList = Array.isArray(exercisePresets[partId])
-        ? exercisePresets[partId]
-        : partObj
-        ? partObj.presets
-        : [];
-
-      for (const presetName of presetList) {
-        const trimmed = presetName.trim();
-        const norm = normalizeExerciseName(trimmed);
-        const dedupKey = `${kindKey}:${norm}`;
-        if (!norm || seen.has(dedupKey)) continue;
-        seen.add(dedupKey);
-        options.push({
-          name: trimmed,
-          normalized: norm,
-          searchKey: normalizeForSearch(trimmed),
-          group,
-          bodyPart: partId,
-          isPreset: true,
-        });
-      }
-
-      for (const w of workouts) {
-        if ((w.kind === 'cardio' ? 'cardio' : w.bodyPart) !== partId || !w.exerciseName) continue;
-        const trimmed = w.exerciseName.trim();
-        const norm = normalizeExerciseName(trimmed);
-        const dedupKey = `${kindKey}:${norm}`;
-        if (!norm || seen.has(dedupKey)) continue;
-        seen.add(dedupKey);
-        options.push({
-          name: trimmed,
-          normalized: norm,
-          searchKey: normalizeForSearch(trimmed),
-          group,
-          bodyPart: partId,
-          isPreset: false,
-        });
-      }
-    };
-
-    appendPartOptions(selectedBodyPart, 'current');
-    if (restrictKind === 'cardio') return options;
-    const otherGroups = restrictKind === 'strength' ? BODY_PARTS : EXERCISE_GROUPS;
-    for (const part of otherGroups) {
-      if (part.id !== selectedBodyPart) {
-        appendPartOptions(part.id, 'other');
-      }
-    }
-
-    return options;
-  }, [exercisePresets, restrictKind, selectedBodyPart, workouts]);
-
+  const trimmedValue = value.trim();
   const normalizedQuery = normalizeExerciseName(value);
   const searchQuery = normalizeForSearch(value);
-  const exactMatch = normalizedQuery !== '' && allOptions.some((opt) => opt.normalized === normalizedQuery);
-  const shouldShowAll = showAllOnOpen || searchQuery === '' || exactMatch;
+  const shouldShowAll = !ambiguousMatches && (showAllOnOpen || searchQuery === '');
 
   const filteredOptions = useMemo(() => {
+    if (ambiguousMatches) return ambiguousMatches;
     if (shouldShowAll) return allOptions;
     return allOptions.filter((opt) => opt.searchKey.includes(searchQuery));
-  }, [allOptions, searchQuery, shouldShowAll]);
+  }, [allOptions, ambiguousMatches, searchQuery, shouldShowAll]);
 
   const currentGroupOptions = useMemo(
     () => filteredOptions.filter((opt) => opt.group === 'current'),
@@ -125,13 +75,24 @@ export function ExerciseCombobox({
 
   // Ordered flat list matching visual render order for keyboard Arrow/Enter navigation
   const flatVisibleOptions = useMemo(
-    () => [...currentGroupOptions, ...otherGroupOptions],
-    [currentGroupOptions, otherGroupOptions]
+    () => (ambiguousMatches ? ambiguousMatches : [...currentGroupOptions, ...otherGroupOptions]),
+    [ambiguousMatches, currentGroupOptions, otherGroupOptions]
   );
+
+  const canCreateCustomInCurrent = useMemo(() => {
+    if (!trimmedValue) return false;
+    return !allOptions.some(
+      (opt) => opt.bodyPart === selectedBodyPart && opt.normalized === normalizedQuery
+    );
+  }, [allOptions, normalizedQuery, selectedBodyPart, trimmedValue]);
 
   useEffect(() => {
     setHighlightedIndex(-1);
-  }, [isOpen, normalizedQuery, selectedBodyPart]);
+  }, [isOpen, normalizedQuery, selectedBodyPart, ambiguousMatches]);
+
+  useEffect(() => {
+    setAmbiguousMatches(null);
+  }, [value, selectedBodyPart, restrictKind]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -139,6 +100,7 @@ export function ExerciseCombobox({
       if (!(ev.target instanceof Node)) return;
       if (containerRef.current && !containerRef.current.contains(ev.target)) {
         setIsOpen(false);
+        setAmbiguousMatches(null);
       }
     };
     document.addEventListener('pointerdown', handlePointerDownOutside);
@@ -151,12 +113,22 @@ export function ExerciseCombobox({
     onSelectOption(name, bodyPart);
     setIsOpen(false);
     setShowAllOnOpen(false);
+    setAmbiguousMatches(null);
     setHighlightedIndex(-1);
   };
 
   const submitTypedExercise = () => {
-    const exact = allOptions.find((option) => option.normalized === normalizeExerciseName(value));
-    commitSelection(value.trim(), exact?.bodyPart ?? selectedBodyPart);
+    const resolved = resolveTypedExerciseSubmission(value, selectedBodyPart, allOptions);
+    if (resolved.status === 'empty') return;
+    if (resolved.status === 'ambiguous') {
+      setAmbiguousMatches(resolved.matches);
+      setIsOpen(true);
+      setShowAllOnOpen(false);
+      setHighlightedIndex(-1);
+      inputRef.current?.focus();
+      return;
+    }
+    commitSelection(resolved.name, resolved.bodyPart);
   };
 
   const handleInputKeyDown = (ev: React.KeyboardEvent<HTMLInputElement>) => {
@@ -196,9 +168,11 @@ export function ExerciseCombobox({
       if (isOpen) {
         ev.preventDefault();
         setIsOpen(false);
+        setAmbiguousMatches(null);
       }
     } else if (ev.key === 'Tab') {
       setIsOpen(false);
+      setAmbiguousMatches(null);
     }
   };
 
@@ -208,11 +182,16 @@ export function ExerciseCombobox({
       ? `${optionIdPrefix}-opt-${highlightedIndex}`
       : undefined;
 
-  const renderOption = (opt: ExerciseOption, flatIdx: number) => {
+  const renderOption = (opt: ExerciseOption, flatIdx: number, forceCategoryBadge = false) => {
     const partMeta = EXERCISE_GROUP_MAP[opt.bodyPart];
-    const isSelected = normalizedQuery !== '' && opt.normalized === normalizedQuery;
+    const isSelected = normalizedQuery !== '' && opt.normalized === normalizedQuery && opt.bodyPart === selectedBodyPart;
     const isHighlighted = flatIdx === highlightedIndex;
-    const badgeLabel = opt.group === 'current' ? (opt.isPreset ? 'よく使う' : '履歴') : partMeta?.label || '';
+    const badgeLabel =
+      forceCategoryBadge || opt.group === 'other'
+        ? partMeta?.label || ''
+        : opt.isPreset
+        ? 'よく使う'
+        : '履歴';
 
     return (
       <button
@@ -314,7 +293,10 @@ export function ExerciseCombobox({
           onClick={() => {
             setIsOpen((prev) => {
               const next = !prev;
-              if (next) setShowAllOnOpen(true);
+              if (next) {
+                setShowAllOnOpen(true);
+                setAmbiguousMatches(null);
+              }
               return next;
             });
             inputRef.current?.focus();
@@ -329,22 +311,29 @@ export function ExerciseCombobox({
 
       {isOpen ? (
         <div id={listboxId} className="exercise-combobox-menu" role="listbox" aria-label="種目候補">
-          {flatVisibleOptions.length === 0 ? (
+          {ambiguousMatches ? (
+            <div className="exercise-combo-group">
+              <div className="exercise-combo-ambiguous-note" role="status">
+                同じ名前の種目が複数あります。カテゴリを選んでください
+              </div>
+              {ambiguousMatches.map((opt, idx) => renderOption(opt, idx, true))}
+            </div>
+          ) : flatVisibleOptions.length === 0 ? (
             <button
               type="button"
               className="exercise-combo-empty-btn"
               onMouseDown={(ev) => ev.preventDefault()}
               onClick={() => {
-                if (submitLabel && value.trim()) {
-                  submitTypedExercise();
+                if (trimmedValue) {
+                  commitSelection(trimmedValue, selectedBodyPart);
                   return;
                 }
                 setIsOpen(false);
                 inputRef.current?.focus();
               }}
             >
-              {value.trim()
-                ? `「${value.trim()}」を新しい種目として${submitLabel ?? '入力'}`
+              {trimmedValue
+                ? `「${trimmedValue}」を${selectedPartLabel}の新しい種目として${submitLabel ?? '入力'}`
                 : '候補がありません。そのまま種目名を入力できます'}
             </button>
           ) : (
@@ -365,6 +354,18 @@ export function ExerciseCombobox({
               ) : null}
             </>
           )}
+          {canCreateCustomInCurrent && flatVisibleOptions.length > 0 ? (
+            <div className="exercise-combo-group">
+              <button
+                type="button"
+                className="exercise-combo-empty-btn exercise-combo-create-btn"
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => commitSelection(trimmedValue, selectedBodyPart)}
+              >
+                「{trimmedValue}」を{selectedPartLabel}の新しい種目として{submitLabel ?? '入力'}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

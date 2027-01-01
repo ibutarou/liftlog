@@ -8,9 +8,9 @@ import {
   calculateVolume,
   computeAllPRRecordIds,
   formatWeightDisplay,
-  normalizeExerciseName,
   sortWorkoutsNewestFirst,
 } from '@/lib/calculations';
+import { matchesHistorySearchQuery } from '@/lib/exerciseSearch';
 
 const HISTORY_PAGE_SIZE = 50;
 import {
@@ -98,14 +98,10 @@ export function HistoryView({
   }, [workouts]);
 
   const filtered = useMemo(() => {
-    const query = normalizeExerciseName(searchQuery);
     return sortWorkoutsNewestFirst(workouts).filter((w) => {
       if (selectedDate && w.date !== selectedDate) return false;
       if (!matchesHistoryFilter(w, partFilter)) return false;
-      if (query) {
-        const hay = `${w.exerciseName} ${w.memo || ''}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
+      if (!matchesHistorySearchQuery(w, searchQuery)) return false;
       return true;
     });
   }, [partFilter, searchQuery, selectedDate, workouts]);
