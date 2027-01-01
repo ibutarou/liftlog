@@ -19,6 +19,7 @@ interface StickySaveBarProps {
   realtimeError: string;
   onFinish: () => void;
   inert?: boolean;
+  conflicted: boolean;
 }
 
 export function StickySaveBar({
@@ -31,6 +32,7 @@ export function StickySaveBar({
   realtimeError,
   onFinish,
   inert = false,
+  conflicted,
 }: StickySaveBarProps) {
   const action = editingId ? '更新' : '保存';
 
@@ -70,7 +72,7 @@ export function StickySaveBar({
               )}
             </div>
             <div className="rt-sticky-save-sub">
-              {validation.ok
+              {conflicted ? '最新の履歴を確認してください' : validation.ok
                 ? editingId
                   ? '変更を保存できます'
                   : '保存できます'
@@ -83,7 +85,7 @@ export function StickySaveBar({
             type="button"
             id="finishRealtimeBtn"
             className="btn-primary-lg rt-save-btn"
-            disabled={!hasInput}
+            disabled={conflicted || !hasInput}
             onClick={onFinish}
           >
             {action}
@@ -115,7 +117,7 @@ export function StickySaveBar({
             </span>
           </div>
           <div className="rt-sticky-save-sub">
-            {bestOneRM > 0 ? (
+            {conflicted ? '最新の履歴を確認してください' : bestOneRM > 0 ? (
               <>
                 推定1RM <strong>{formatNumber(bestOneRM)}kg</strong>
               </>
@@ -130,7 +132,7 @@ export function StickySaveBar({
           type="button"
           id="finishRealtimeBtn"
           className="btn-primary-lg rt-save-btn"
-          disabled={!completedCount}
+          disabled={conflicted || !completedCount}
           onClick={onFinish}
         >
           {completedCount ? `${completedCount}セットを${action}` : '未完了'}

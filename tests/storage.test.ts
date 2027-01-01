@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildWorkoutsFromRealtimeSets, hasUnsavedWorkoutInput } from '@/lib/calculations';
+import { formForEdit, hasEditChanges, loadEditDraft, saveEditDraft } from '@/lib/editDraft';
+import { changeHistory } from '@/lib/history';
+import { inspectRecovery, parseRecoveryFile, recoverHistory } from '@/lib/historyRecovery';
 import { isStrengthWorkout } from '@/lib/cardio';
 import { CURRENT_SCHEMA_VERSION, STORAGE_KEYS } from '@/lib/constants';
 import {
@@ -77,6 +80,11 @@ function setGlobalLocalStorage(storage: Storage): void {
 describe('storage and JSON import/export', () => {
   beforeEach(() => {
     setGlobalLocalStorage(createMockStorage());
+    vi.stubGlobal('sessionStorage', createMockStorage());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   const cardio: CardioWorkoutInput = {
@@ -84,9 +92,168 @@ describe('storage and JSON import/export', () => {
     durationMinutes: 30, distanceMeters: 5000, memo: '坂道',
   };
   const legacyStrength = {
-    id: 'old', date: cardio.date, bodyPart: 'legs', exerciseName: 'スクワット',
+    id: 'old', date: cardio.date, bodyPart: 'legs' as const, exerciseName: 'スクワット',
     weight: 50, reps: 8, sets: 3, memo: '', createdAt: 1000,
   };
+
+  describe('history changes from different tabs', () => {
+    it('appends to current history and preserves unrelated edits and additions', async () => {
+      const [first, second] = await Promise.all([
+        changeHistory({ type: 'add', inputs: [legacyStrength] }),
+        changeHistory({ type: 'add', inputs: [cardio] }),
+      ]);
+      expect(first.save.status).toBe('saved');
+      expect(second.save.status).toBe('saved');
+      const original = loadWorkouts().find(isStrengthWorkout)!;
+      expect(loadWorkouts()).toHaveLength(2);
+      await changeHistory({ type: 'add', inputs: [cardio] });
+      const updated = await changeHistory({ type: 'edit', original, inputs: [{ ...original, weight: 80 }] });
+      expect(updated.workouts).toHaveLength(3);
+      expect(loadWorkouts().find(isStrengthWorkout)?.weight).toBe(80);
+    });
+
+    it('blocks stale edits, deletions, clears and replacements even at the same record count', async () => {
+      const { workouts: expected } = await changeHistory({ type: 'add', inputs: [cardio] });
+      const original = expected[0];
+      await changeHistory({ type: 'edit', original, inputs: [{ ...cardio, memo: '別タブ' }] });
+      for (const action of [
+        { type: 'edit', original, inputs: [cardio] },
+        { type: 'delete', original },
+        { type: 'clear', expected },
+        { type: 'replace', expected, incoming: [] },
+      ] as const) {
+        const result = await changeHistory(action);
+        expect(result.save.status).toBe('failed');
+        expect(result.workouts[0].memo).toBe('別タブ');
+      }
+      const current = loadWorkouts();
+      expect((await changeHistory({ type: 'delete', original: current[0] })).save.status).toBe('saved');
+      expect((await changeHistory({ type: 'edit', original, inputs: [cardio] })).save.status).toBe('failed');
+      expect(loadWorkouts()).toEqual([]);
+    });
+
+    it('keeps legacy IDs stable when comparing a freshly read history', async () => {
+      const legacy = { ...legacyStrength, id: undefined, createdAt: undefined };
+      localStorage.setItem(STORAGE_KEYS.workouts, JSON.stringify([legacy]));
+      const original = loadWorkouts()[0];
+      expect(original.id).toBeTruthy();
+      expect(original.createdAt).toBe(0);
+      const result = await changeHistory({ type: 'edit', original, inputs: [{ ...legacy, weight: 55 }] });
+      expect(result.save.status).toBe('saved');
+      expect(loadWorkouts()).toMatchObject([{ id: original.id, weight: 55 }]);
+    });
+
+    it('keeps the baseline for a cardio edit across reloads', async () => {
+      const { workouts } = await changeHistory({ type: 'add', inputs: [cardio] });
+      const original = workouts[0];
+      if (original.kind !== 'cardio') throw new Error();
+      saveCardioDraft({ original, editingId: original.id, exerciseName: original.exerciseName,
+        date: original.date, minutes: '55', kilometers: '', memo: '' });
+      await changeHistory({ type: 'edit', original, inputs: [{ ...cardio, durationMinutes: 45 }] });
+      const restored = loadCardioDraft()!;
+      expect(restored.original).toEqual(original);
+      const result = await changeHistory({ type: 'edit', original: restored.original!, inputs: [cardio] });
+      expect(result.save.status).toBe('failed');
+      expect(loadWorkouts()).toMatchObject([{ durationMinutes: 45 }]);
+    });
+
+    it('leaves unreadable history intact and returns the read error', async () => {
+      localStorage.setItem(STORAGE_KEYS.workouts, '{');
+      const result = await changeHistory({ type: 'add', inputs: [cardio] });
+      expect(result.readError).toBeTruthy();
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBe('{');
+    });
+  });
+
+  describe('strength edit drafts', () => {
+    it('detects only actual changes and keeps the original separate from draft input', () => {
+      const original = sanitizeWorkout(legacyStrength)!;
+      if (!isStrengthWorkout(original)) throw new Error();
+      const form = formForEdit(original);
+      const draft = { original, form };
+      expect(hasEditChanges(draft)).toBe(false);
+      form.sets[0].reps = '9';
+      expect(hasEditChanges(draft)).toBe(true);
+      expect(saveEditDraft(draft)).toBe(true);
+      expect(loadEditDraft()).toEqual(draft);
+      expect(loadEditDraft()?.original.reps).toBe(8);
+      form.sets[0].reps = '8';
+      expect(hasEditChanges(draft)).toBe(false);
+      form.date = '';
+      expect(hasEditChanges(draft)).toBe(true);
+      saveEditDraft(null);
+      expect(loadEditDraft()).toBeNull();
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('reports a blocked session store', () => {
+      const original = sanitizeWorkout(legacyStrength)!;
+      if (!isStrengthWorkout(original)) throw new Error();
+      vi.spyOn(sessionStorage, 'setItem').mockImplementation(() => { throw new Error(); });
+      expect(saveEditDraft({ original, form: formForEdit(original) })).toBe(false);
+    });
+  });
+
+  describe('recovery', () => {
+    it('distinguishes normal empty history and denied reads from damage', () => {
+      saveWorkouts([]);
+      expect(inspectRecovery()).toBeNull();
+      vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw new Error(); });
+      expect(inspectRecovery()).toBeNull();
+      expect(readWorkoutHistory().error).toBeTruthy();
+    });
+
+    it('refuses incomplete backups and duplicate IDs, while normal import can skip rows', () => {
+      const partial = JSON.stringify([legacyStrength, {}]);
+      expect(parseWorkoutsJson(partial)).toMatchObject({ ok: true, skippedCount: 1 });
+      expect(() => parseRecoveryFile(partial)).toThrow();
+      expect(() => parseRecoveryFile(JSON.stringify([legacyStrength, legacyStrength]))).toThrow();
+      expect(() => parseRecoveryFile('[]')).toThrow();
+    });
+
+    it('repairs metadata only and verifies an exact copy of the raw original', async () => {
+      const raw = JSON.stringify([legacyStrength], null, 2);
+      localStorage.setItem(STORAGE_KEYS.workouts, raw);
+      localStorage.setItem(STORAGE_KEYS.meta, '{');
+      const source = inspectRecovery()!;
+      expect(source.issue).toBe('metadata');
+      await recoverHistory(source);
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBe(raw);
+      expect(JSON.parse(sessionStorage.getItem(sessionStorage.key(0)!)!)).toEqual(source.raw);
+      expect(readWorkoutHistory().workouts).toEqual([legacyStrength]);
+    });
+
+    it('prevents replacement if the source changes or the backup cannot be verified', async () => {
+      localStorage.setItem(STORAGE_KEYS.workouts, '{');
+      const source = inspectRecovery()!;
+      const backup = parseRecoveryFile(JSON.stringify([legacyStrength]));
+      const mismatch = vi.spyOn(sessionStorage, 'getItem').mockReturnValue(null);
+      await expect(recoverHistory(source, backup)).rejects.toThrow('退避');
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBe('{');
+      mismatch.mockRestore();
+      saveWorkouts([]);
+      await expect(recoverHistory(source, backup)).rejects.toThrow('保存内容');
+      expect(loadWorkouts()).toEqual([]);
+    });
+
+    it('preserves a mixed history if metadata fails and retries only the metadata repair', async () => {
+      localStorage.setItem(STORAGE_KEYS.workouts, 'broken');
+      localStorage.setItem(STORAGE_KEYS.meta, 'invalid');
+      const backup = parseRecoveryFile(JSON.stringify([legacyStrength, cardio]));
+      const originalWrite = localStorage.setItem.bind(localStorage);
+      const writes = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+        if (key === STORAGE_KEYS.meta) throw new Error();
+        originalWrite(key, value);
+      });
+      await expect(recoverHistory(inspectRecovery()!, backup)).rejects.toThrow('管理情報');
+      writes.mockRestore();
+      const partial = inspectRecovery()!;
+      expect(partial.issue).toBe('metadata');
+      await recoverHistory(partial);
+      expect(localStorage.getItem(STORAGE_KEYS.workouts)).toBe(partial.raw.workouts);
+      expect(loadWorkouts()).toEqual(backup.workouts);
+    });
+  });
 
   it('loads a v2 record and round-trips mixed v3 history with merge and replace', () => {
     localStorage.setItem(STORAGE_KEYS.meta, JSON.stringify({ initialized: true, schemaVersion: 2 }));

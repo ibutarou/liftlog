@@ -1121,13 +1121,16 @@ export function validateWorkoutInput({
  */
 export function getPreviousSessionSets(
   workouts: ReadonlyArray<Workout>,
-  exerciseName: string
+  exerciseName: string,
+  throughDate?: string,
+  excludeId?: string | null
 ): PreviousSessionResult | null {
   const key = normalizeExerciseName(exerciseName);
   if (!key) return null;
 
   const matching = sortWorkoutsChronological(workouts).filter(
-    (w) => normalizeExerciseName(w.exerciseName) === key
+    (w) => w.id !== excludeId && (throughDate === undefined || w.date <= throughDate) &&
+      normalizeExerciseName(w.exerciseName) === key
   );
   if (matching.length === 0) return null;
 

@@ -1,13 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addPresetExercise,
-  addWorkoutsBatch,
   applyImportedSettings,
-  applyImportedWorkouts,
-  clearWorkouts,
-  deleteWorkout,
   finishTutorialAndClearSample,
   getDefaultPresets,
   loadPresets,
@@ -16,8 +12,9 @@ import {
   removePresetExercise,
   resetBodyPartPresets,
   shouldShowTutorial,
-  updateWorkout,
 } from '@/lib/storage';
+import { changeHistory, withHistoryLock, type ChangeResult } from '@/lib/history';
+import { STORAGE_KEYS } from '@/lib/constants';
 import type {
   ApplyImportedSettingsResult,
   ExerciseGroup,
@@ -28,7 +25,6 @@ import type {
   WorkoutRecord,
   CardioWorkoutInput,
   WorkoutInput,
-  WorkoutSaveResult,
 } from '@/types/workout';
 
 type ShowToastFn = (message: string, variant?: boolean | ToastVariant) => void;
@@ -41,81 +37,94 @@ export function useWorkouts(showToast: ShowToastFn) {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [historyError, setHistoryError] = useState('');
 
-  useEffect(() => {
-    const history = readWorkoutHistory();
-    setWorkouts(history.workouts);
-    setExercisePresets(loadPresets());
-    setUsingSampleData(history.isSample);
-    setTutorialOpen(history.isSample && shouldShowTutorial());
-    setHistoryError(history.error ?? '');
-    if (history.error) showToast(history.error, 'error');
-    setHydrated(true);
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
 
-    return onStorageError((err) => showToast(err.message, 'error'));
-  }, [showToast]);
-
-  const applySave = useCallback((result: { workouts: WorkoutRecord[]; save: WorkoutSaveResult }) => {
-    if (result.save.status !== 'failed') {
-      setWorkouts(result.workouts);
-      setUsingSampleData(false);
-    }
-    return result.save;
-  }, []);
-
-  // Never use the empty placeholder from a failed initial read as the basis for a write.
-  const getHistoryForWrite = useCallback(() => {
-    if (hydrated && !historyError) return workouts;
-    const history = readWorkoutHistory(false);
-    if (history.error || history.isSample) {
-      showToast(history.error || 'サンプルを読み込むにはページを再読み込みしてください。', 'error');
+  const refresh = useCallback(async (initial = false) => {
+    try {
+      const history = await withHistoryLock(() => readWorkoutHistory(initial));
+      setHistoryError(history.error ?? '');
+      if (!history.error) {
+        setWorkouts(history.workouts);
+        setUsingSampleData(history.isSample);
+        if (initial) setTutorialOpen(history.isSample && shouldShowTutorial());
+        else if (!history.isSample) setTutorialOpen(false);
+      }
+      return history.error ? null : history.workouts;
+    } catch {
+      setHistoryError('履歴を開けません。もう一度お試しください。');
       return null;
     }
-    setHistoryError('');
-    setWorkouts(history.workouts);
-    return history.workouts;
-  }, [historyError, hydrated, showToast, workouts]);
+  }, []);
 
-  const addBatch = useCallback(
-    (inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>): WorkoutSaveResult => {
-      const current = getHistoryForWrite();
-      if (!current) return { status: 'failed', message: '履歴を読み込めないため保存できません。' };
-      return applySave(addWorkoutsBatch(current, inputs));
-    },
-    [applySave, getHistoryForWrite]
-  );
+  useEffect(() => {
+    setExercisePresets(loadPresets());
+    void refresh(true).then(() => {
+      setHydrated(true);
+      if (!navigator.locks) showToast('同時保存に対応していません。1つのタブで記録してください。', 'error');
+    });
+    const sync = (event: StorageEvent) => {
+      if (!event.key || event.key === STORAGE_KEYS.workouts || event.key === STORAGE_KEYS.meta) void refresh();
+    };
+    window.addEventListener('storage', sync);
+    const unsubscribe = onStorageError((err) => showToast(err.message, 'error'));
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', sync);
+    };
+  }, [refresh, showToast]);
 
-  const editWorkout = useCallback(
-    (id: string, inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>): WorkoutSaveResult => {
-      const [first, ...remaining] = inputs;
-      if (!first || historyError || !hydrated) return { status: 'failed', message: '編集対象を確認してください。' };
-      return applySave(updateWorkout(workouts, id, first, remaining));
-    },
-    [applySave, historyError, hydrated, workouts]
-  );
-
-  const removeWorkout = useCallback(
-    (id: string) => {
-      if (historyError || !hydrated) return false;
-      return applySave(deleteWorkout(workouts, id)).status !== 'failed';
-    },
-    [applySave, historyError, hydrated, workouts]
-  );
-
-  const clearAll = useCallback(() => {
-    if (historyError || !hydrated) return false;
-    return applySave({ workouts: [], save: clearWorkouts() }).status !== 'failed';
-  }, [applySave, historyError, hydrated]);
-
-  const completeTutorial = useCallback(() => {
-    const result = finishTutorialAndClearSample();
-    if (result.error) {
-      showToast(result.error, 'error');
+  const commit = useCallback(async (change: Parameters<typeof changeHistory>[0]): Promise<ChangeResult> => {
+    const failed = (message: string): ChangeResult => ({ workouts, save: { status: 'failed', message } });
+    if (!hydrated || historyError || busy.current) return failed('履歴を確認中です。');
+    busy.current = true;
+    setSaving(true);
+    try {
+      const result = await changeHistory(change);
+      if (result.readError) setHistoryError(result.readError);
+      else setWorkouts(result.workouts);
+      // The record form shows failed saves inline and retains the input.
+      if (result.save.status === 'failed' && change.type !== 'add' && change.type !== 'edit') {
+        showToast(result.save.message, 'error');
+      }
       return result;
+    } catch {
+      const message = '履歴の更新に失敗しました。最新の記録を確認してください。';
+      showToast(message, 'error');
+      return failed(message);
+    } finally {
+      busy.current = false;
+      setSaving(false);
     }
-    setWorkouts(result.workouts);
-    setTutorialOpen(false);
-    setUsingSampleData(false);
-    return result;
+  }, [hydrated, historyError, showToast, workouts]);
+
+  const addBatch = async (inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>) =>
+    (await commit({ type: 'add', inputs })).save;
+
+  const editWorkout = async (original: WorkoutRecord, inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>) =>
+    (await commit({ type: 'edit', original, inputs })).save;
+
+  const removeWorkout = async (original: WorkoutRecord) =>
+    (await commit({ type: 'delete', original })).save.status !== 'failed';
+
+  const clearAll = async () =>
+    (await commit({ type: 'clear', expected: workouts })).save.status !== 'failed';
+
+  const completeTutorial = useCallback(async () => {
+    try {
+      const result = await withHistoryLock(finishTutorialAndClearSample);
+      if (result.error) {
+        showToast(result.error, 'error');
+        return null;
+      }
+      setWorkouts(result.workouts);
+      setTutorialOpen(false);
+      setUsingSampleData(false);
+      return result;
+    } catch {
+      showToast('案内を終了できませんでした。再度お試しください。', 'error');
+      return null;
+    }
   }, [showToast]);
 
   const addPreset = useCallback(
@@ -148,15 +157,12 @@ export function useWorkouts(showToast: ShowToastFn) {
   );
 
   const runImport = useCallback(
-    (parsed: Extract<ParseWorkoutsResult, { ok: true }>, mode: ImportMode, includeSettings: boolean) => {
-      const current = getHistoryForWrite();
-      if (!current) return null;
-      if (mode === 'replace' && current.length !== workouts.length) {
-        showToast('履歴を再取得しました。現在の記録数を確認してから、もう一度読み込んでください。', 'error');
-        return null;
-      }
-      const importResult = applyImportedWorkouts(current, parsed.workouts, mode);
-      if (applySave(importResult).status === 'failed') return null;
+    async (parsed: Extract<ParseWorkoutsResult, { ok: true }>, mode: ImportMode, includeSettings: boolean,
+      expected: WorkoutRecord[]) => {
+      const { imported: importResult } = await commit(mode === 'replace'
+        ? { type: 'replace', incoming: parsed.workouts, expected }
+        : { type: 'merge', incoming: parsed.workouts });
+      if (!importResult || importResult.save.status === 'failed') return null;
 
       let appliedSettings: ApplyImportedSettingsResult | null = null;
       if (parsed.hasSettings && includeSettings) {
@@ -171,18 +177,18 @@ export function useWorkouts(showToast: ShowToastFn) {
 
       return { importResult, appliedSettings };
     },
-    [applySave, getHistoryForWrite, showToast, workouts.length]
+    [commit]
   );
 
   return {
     hydrated,
+    refresh,
+    saving,
     historyError,
     workouts,
     exercisePresets,
     usingSampleData,
     tutorialOpen,
-    setWorkouts,
-    setExercisePresets,
     setTutorialOpen,
     addBatch,
     editWorkout,
