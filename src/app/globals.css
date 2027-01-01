@@ -4986,6 +4986,9 @@ body.has-timer-dock .toast-container {
 
 .rt-sticky-error {
   margin: 0;
+  max-height: 24dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 .rt-sticky-save-inner {
@@ -7506,4 +7509,26 @@ body:has(#cardio-form) .rt-sticky-save-primary {
 .cal-dot.cardio-calendar-dot {
   border: 1px solid var(--text-muted);
   background: transparent;
+}
+
+.history-recovery {
+  display: grid;
+  gap: 16px;
+  width: min(460px, calc(100% - 32px));
+  margin: max(24px, env(safe-area-inset-top)) auto;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.history-recovery button {
+  min-height: 44px;
+}
+
+#importModalFileName {
+  overflow-wrap: anywhere;
 }

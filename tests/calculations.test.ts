@@ -507,6 +507,11 @@ describe('calculations and chart helpers', () => {
       { weight: 65, reps: 8 },
     ]);
     expect(getPreviousSessionSets(workouts, 'スクワット')).toBeNull();
+    expect(getPreviousSessionSets(workouts, 'ベンチプレス', '2026-11-24')?.sets[0].weight).toBe(55);
+    expect(getPreviousSessionSets(workouts, 'ベンチプレス', '2026-11-28', '2')?.sets).toEqual([{ weight: 65, reps: 8 }]);
+    expect(getPreviousSessionSets(workouts, 'ベンチプレス', '2026-11-20', '1')).toBeNull();
+    expect(getPreviousSessionSets(workouts, 'ベンチプレス', '2026-11-19')).toBeNull();
+    expect(getPreviousSessionSets(workouts, 'ベンチプレス', '')).toBeNull();
   });
 
   it('validateRealtimeSet and buildWorkoutsFromRealtimeSets merge consecutive matching sets and allow bodyweight 0kg', () => {

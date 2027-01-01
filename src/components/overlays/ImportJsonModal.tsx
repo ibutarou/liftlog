@@ -6,6 +6,8 @@ import type { ImportMode, ParseWorkoutsResult } from '@/types/workout';
 
 interface ImportJsonModalProps {
   pendingImport: { fileName: string; parsed: Extract<ParseWorkoutsResult, { ok: true }> } | null;
+  recovery?: boolean;
+  busy?: boolean;
   currentWorkoutCount: number;
   onClose: () => void;
   onConfirmImport: (mode: ImportMode, includeSettings: boolean) => void;
@@ -13,6 +15,8 @@ interface ImportJsonModalProps {
 
 export function ImportJsonModal({
   pendingImport,
+  recovery = false,
+  busy = false,
   currentWorkoutCount,
   onClose,
   onConfirmImport,
@@ -22,6 +26,7 @@ export function ImportJsonModal({
   const [includeSettings, setIncludeSettings] = useState(true);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -34,8 +39,8 @@ export function ImportJsonModal({
     isOpen,
     overlayRef,
     dialogRef,
-    initialFocusRef: confirmBtnRef,
-    onEscape: onClose,
+    initialFocusRef: recovery ? cancelBtnRef : confirmBtnRef,
+    onEscape: busy ? undefined : onClose,
   });
 
   const parsed = pendingImport?.parsed ?? null;
@@ -49,6 +54,8 @@ export function ImportJsonModal({
     <div
       ref={overlayRef}
       id="importJsonModal"
+      inert={busy}
+      aria-busy={busy}
       className="modal-overlay is-child-modal"
       role="dialog"
       aria-modal="true"
@@ -60,7 +67,7 @@ export function ImportJsonModal({
         <div className="modal-header">
           <div>
             <h2 id="importModalTitle" className="modal-title">
-              JSONデータの読み込み
+              {recovery ? 'バックアップから履歴を復元' : 'JSONデータの読み込み'}
             </h2>
             <p id="importModalFileName" className="modal-subtitle">
               {pendingImport ? `ファイル：${pendingImport.fileName}` : ''}
@@ -86,7 +93,7 @@ export function ImportJsonModal({
               </div>
               <div className="import-summary-stat">
                 <span className="import-summary-label">現在の記録数</span>
-                <strong className="import-summary-value">{currentWorkoutCount} 件</strong>
+                <strong className="import-summary-value">{recovery ? '確認できません' : currentWorkoutCount + ' 件'}</strong>
               </div>
             </>
           ) : null}
@@ -108,7 +115,10 @@ export function ImportJsonModal({
           ) : null}
         </div>
 
-        <div className="modal-section">
+        {recovery && (
+          <p>現在の履歴の原本をこのタブに退避してから、選択したファイルの記録に置き換えます。設定は変更しません。</p>
+        )}
+        <div className="modal-section" hidden={recovery}>
           <span className="modal-section-label">読み込み方式を選択</span>
           <div className="import-mode-options" role="radiogroup" aria-label="JSON読み込み方式">
             <label className="import-mode-option">
@@ -144,7 +154,7 @@ export function ImportJsonModal({
           </div>
         </div>
 
-        <div id="importSettingsSection" className="import-settings-section" hidden={!parsed?.hasSettings}>
+        <div id="importSettingsSection" className="import-settings-section" hidden={recovery || !parsed?.hasSettings}>
           <label className="import-settings-check">
             <input
               type="checkbox"
@@ -161,7 +171,7 @@ export function ImportJsonModal({
         </div>
 
         <div className="modal-footer">
-          <button type="button" id="cancelImportModalBtn" className="btn-ghost-sm" onClick={onClose}>
+          <button ref={cancelBtnRef} type="button" id="cancelImportModalBtn" className="btn-ghost-sm" onClick={onClose}>
             キャンセル
           </button>
           <button
@@ -171,7 +181,7 @@ export function ImportJsonModal({
             className="btn-primary-sm"
             onClick={() => onConfirmImport(mode, includeSettings)}
           >
-            インポートを実行
+            {recovery ? '履歴を置き換える' : 'インポートを実行'}
           </button>
         </div>
       </div>

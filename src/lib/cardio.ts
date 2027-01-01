@@ -24,6 +24,7 @@ export const CARDIO_STEP_KILOMETERS = 0.5;
 const CARDIO_STEP_METERS = 500;
 
 export interface CardioDraft {
+  original?: CardioWorkout;
   editingId: string | null;
   date: string;
   exerciseName: string;

@@ -10,6 +10,7 @@ import { ConfirmModal } from '@/components/overlays/ConfirmModal';
 import { ImportJsonModal } from '@/components/overlays/ImportJsonModal';
 import { PlateCalculatorModal } from '@/components/overlays/PlateCalculatorModal';
 import { PresetEditorModal } from '@/components/overlays/PresetEditorModal';
+import { HistoryRecovery } from '@/components/overlays/HistoryRecovery';
 import { SettingsModal } from '@/components/overlays/SettingsModal';
 import { ToastContainer } from '@/components/overlays/ToastContainer';
 import { TutorialOverlay } from '@/components/overlays/TutorialOverlay';
@@ -42,6 +43,7 @@ import type {
   ParseWorkoutsResult,
   PeriodValue,
   TabId,
+  WorkoutRecord,
 } from '@/types/workout';
 
 function readFileText(file: File): Promise<string> {
@@ -87,6 +89,7 @@ export function MachoMemoApp() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
     fileName: string;
+    expected: WorkoutRecord[];
     parsed: Extract<ParseWorkoutsResult, { ok: true }>;
   } | null>(null);
   const [importStatusBanner, setImportStatusBanner] = useState<ImportStatusBannerState | null>(null);
@@ -105,6 +108,8 @@ export function MachoMemoApp() {
   const { isOpen: confirmOpen, confirmState, openConfirm, acceptConfirm, cancelConfirm } = useConfirmModal();
   const {
     hydrated,
+    refresh,
+    saving,
     historyError,
     workouts,
     exercisePresets,
@@ -133,7 +138,7 @@ export function MachoMemoApp() {
 
   const recordCtrl = useRealtimeRecord({
     workouts: strengthWorkouts,
-    hydrated,
+    hydrated: hydrated && !historyError && !tutorialOpen,
     timerAutoStart: timerCtrl.timer.autoStart,
     showToast,
     confirmAction: openConfirm,
@@ -150,10 +155,10 @@ export function MachoMemoApp() {
 
   const { inWorkout, editingId, exerciseChange } = recordCtrl;
   const cardio = useCardioRecord({
-    hydrated: hydrated && !historyError && !tutorialOpen,
+    hydrated: recordCtrl.draftReady && !historyError && !tutorialOpen && !editingId && !inWorkout,
     workouts,
     confirmAction: openConfirm,
-    onSave: (input, id) => (id ? editWorkout(id, [input]) : addBatch([input])),
+    onSave: (input, original) => (original ? editWorkout(original, [input]) : addBatch([input])),
     onSaved: (date, name, message, status) => {
       if (!inWorkout && !editingId) recordCtrl.setSelectedDate(date);
       setSelectedExercise(makeGrowthExerciseKey('cardio', name));
@@ -171,7 +176,7 @@ export function MachoMemoApp() {
 
   const isAnyModalOpen =
     detailTarget !== null || settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
-  const isBackgroundBlocked = isAnyModalOpen || tutorialOpen;
+  const isBackgroundBlocked = isAnyModalOpen || tutorialOpen || saving || !hydrated;
 
   useEffect(() => {
     dismissNotice();
@@ -181,10 +186,21 @@ export function MachoMemoApp() {
     if (isBackgroundBlocked) dismissNotice();
   }, [isBackgroundBlocked, confirmOpen, pendingImport, dismissNotice]);
 
+  useEffect(() => {
+    if (!historyError) return;
+    cancelConfirm();
+    setPendingImport(null);
+    setSettingsModalOpen(false);
+    setDetailTarget(null);
+    setPlateCalcOpen(false);
+    setPresetModalOpen(false);
+    setTutorialOpen(false);
+  }, [historyError]);
+
   const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
     activeTab,
     onSelectTab: selectTab,
-    disabled: recording || isBackgroundBlocked,
+    disabled: recording || isBackgroundBlocked || Boolean(historyError),
   });
 
   useEffect(() => {
@@ -233,9 +249,10 @@ export function MachoMemoApp() {
       observer.disconnect();
       document.documentElement.style.removeProperty('--bottom-dock-height');
     };
-  }, []);
+  }, [historyError]);
 
   const onWorkoutBack = useEffectEvent(() => {
+    if (saving || historyError) return;
     if (confirmOpen) cancelConfirm();
     else if (plateCalcOpen) handleClosePlateCalc();
     else if (cardioActive) void cardio.cancel();
@@ -306,9 +323,14 @@ export function MachoMemoApp() {
     [resetVisuals, selectTab, tutorialOpen]
   );
 
-  const handleStartEdit = (id: string) => {
+  const handleStartEdit = async (id: string) => {
+    if (!(await recordCtrl.confirmDiscard())) {
+      handleSelectTab('record');
+      return;
+    }
     const target = workouts.find((workout) => workout.id === id);
     if (target?.kind === 'cardio') {
+      if (editingId) recordCtrl.exitEditMode();
       setCardioCategorySelected(true);
       cardio.edit(target);
       handleSelectTab('record');
@@ -353,6 +375,10 @@ export function MachoMemoApp() {
     async (id: string) => {
       const workout = workouts.find((entry) => entry.id === id);
       if (!workout) return false;
+      if (recordCtrl.editingId === id && !(await recordCtrl.confirmDiscard())) {
+        handleSelectTab('record');
+        return false;
+      }
       const { date, exerciseName } = workout;
       const summary = workout.kind === 'cardio'
         ? formatCardioSummary(workout)
@@ -368,18 +394,23 @@ export function MachoMemoApp() {
         cancelLabel: 'キャンセル',
         isDanger: true,
       });
-      if (!ok || !removeWorkout(id)) return false;
+      if (!ok || !(await removeWorkout(workout))) return false;
       if (recordCtrl.editingId === id) {
         recordCtrl.exitEditMode();
       }
       showToast('記録を削除しました', false);
       return true;
     },
-    [openConfirm, recordCtrl, removeWorkout, showToast, workouts]
+    [handleSelectTab, openConfirm, recordCtrl, removeWorkout, showToast, workouts]
   );
 
   const handleClearAllWorkouts = useCallback(async () => {
     if (workouts.length === 0) return;
+    if (!(await recordCtrl.confirmDiscard())) {
+      setSettingsModalOpen(false);
+      handleSelectTab('record');
+      return;
+    }
     const ok = await openConfirm({
       title: '全データを削除',
       message: `保存されている${workouts.length}件のトレーニング記録をすべて削除しますか？\nこの操作は元に戻せません。`,
@@ -389,7 +420,7 @@ export function MachoMemoApp() {
     });
     if (!ok) return;
     const today = new Date();
-    if (!clearAll()) return;
+    if (!(await clearAll())) return;
     cardio.reset();
     setSelectedExercise('');
     setHistorySelectedDate(null);
@@ -401,10 +432,12 @@ export function MachoMemoApp() {
     setSettingsModalOpen(false);
     showToast('全データを削除しました', false);
     requestAnimationFrame(() => settingsBtnRef.current?.focus());
-  }, [cardio, clearAll, openConfirm, recordCtrl, showToast, workouts.length]);
+  }, [cardio, clearAll, handleSelectTab, openConfirm, recordCtrl, showToast, workouts.length]);
 
-  const handleExportJson = useCallback(() => {
-    const json = exportWorkoutsJson(workouts, {
+  const handleExportJson = useCallback(async () => {
+    const current = await refresh();
+    if (!current) return;
+    const json = exportWorkoutsJson(current, {
       presets: exercisePresets,
       timerPrefs: {
         durationSec: timerCtrl.timer.durationSec,
@@ -420,7 +453,7 @@ export function MachoMemoApp() {
     a.click();
     URL.revokeObjectURL(url);
     showToast('JSONファイルを書き出しました', false);
-  }, [exercisePresets, showToast, timerCtrl.timer.autoStart, timerCtrl.timer.durationSec, timerCtrl.timer.muted, workouts]);
+  }, [exercisePresets, showToast, timerCtrl.timer.autoStart, timerCtrl.timer.durationSec, timerCtrl.timer.muted, refresh]);
 
   const handleSelectImportFile = useCallback(
     async (file: File) => {
@@ -452,17 +485,25 @@ export function MachoMemoApp() {
       }
 
       setImportStatusBanner(null);
-      setPendingImport({ fileName: file.name, parsed });
+      if (!(await recordCtrl.confirmDiscard())) {
+        setSettingsModalOpen(false);
+        handleSelectTab('record');
+        return;
+      }
+      setPendingImport({ fileName: file.name, parsed, expected: workouts });
     },
-    [showToast]
+    [handleSelectTab, showToast, recordCtrl, workouts]
   );
 
   const handleConfirmImport = useCallback(
-    (mode: ImportMode, includeSettings: boolean) => {
+    async (mode: ImportMode, includeSettings: boolean) => {
       if (!pendingImport) return;
       const { parsed } = pendingImport;
-      const result = runImport(parsed, mode, includeSettings);
-      if (!result) return;
+      const result = await runImport(parsed, mode, includeSettings, pendingImport.expected);
+      if (!result) {
+        setPendingImport(null);
+        return;
+      }
       const { importResult, appliedSettings } = result;
 
       const appliedSettingsLabels: string[] = [];
@@ -665,7 +706,7 @@ export function MachoMemoApp() {
     [handleSelectTab]
   );
 
-  const handleCompleteTutorial = useCallback(() => {
+  const handleCompleteTutorial = useCallback(async () => {
     setTutorialWorkout(false);
     if (tutorialReplayModeRef.current) {
       tutorialReplayModeRef.current = false;
@@ -677,8 +718,8 @@ export function MachoMemoApp() {
       return;
     }
 
-    const result = completeTutorial();
-    if (result.error) return;
+    const result = await completeTutorial();
+    if (!result) return;
     clearRealtimeDraft();
     setSelectedExercise('');
     setHistorySelectedDate(null);
@@ -724,6 +765,10 @@ export function MachoMemoApp() {
   const handleSelectCalendarDate = useCallback((dateStr: string) => {
     setHistorySelectedDate((prev) => (prev === dateStr ? null : dateStr));
   }, []);
+
+  if (historyError) {
+    return <HistoryRecovery error={historyError} onRetry={() => refresh(true)} />;
+  }
 
   return (
     <>
@@ -823,7 +868,9 @@ export function MachoMemoApp() {
             onToggleCompleted={recordCtrl.toggleSetCompleted}
             onRemoveSet={recordCtrl.removeSetRow}
             onAddSet={recordCtrl.addSetRow}
-            onCancelEdit={recordCtrl.exitEditMode}
+            onCancelEdit={async () => {
+              if (await recordCtrl.confirmDiscard()) recordCtrl.exitEditMode();
+            }}
             onStartEditWorkout={handleStartEdit}
           />
 
@@ -871,7 +918,11 @@ export function MachoMemoApp() {
             onToday={handleTodayCalendar}
             onSelectCalendarDate={handleSelectCalendarDate}
             onClearSelectedDate={() => setHistorySelectedDate(null)}
-            onAddForDate={(targetDate) => {
+            onAddForDate={async (targetDate) => {
+              if (!(await recordCtrl.confirmDiscard())) {
+                handleSelectTab('record');
+                return;
+              }
               if (historyPartFilter === 'cardio') {
                 setCardioCategorySelected(true);
               } else if (historyPartFilter !== 'all') {
@@ -915,6 +966,7 @@ export function MachoMemoApp() {
         {showSaveBar ? (
           <StickySaveBar
             cardio={cardio.draft}
+            conflicted={cardioActive ? cardio.conflicted : recordCtrl.conflicted}
             completedCount={cardio.draft ? 0 : recordCtrl.progressStats.completedCount}
             totalCount={cardioActive ? 1 : recordCtrl.progressStats.totalCount}
             completedVolume={recordCtrl.progressStats.completedVolume}
@@ -971,7 +1023,8 @@ export function MachoMemoApp() {
 
       <ImportJsonModal
         pendingImport={pendingImport}
-        currentWorkoutCount={workouts.length}
+        busy={saving}
+        currentWorkoutCount={pendingImport?.expected.length ?? workouts.length}
         onClose={handleCloseImportModal}
         onConfirmImport={handleConfirmImport}
       />

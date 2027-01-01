@@ -166,6 +166,14 @@ export function sanitizeWorkout(item: unknown, fallbackIndex?: number): WorkoutR
   return { ...fields, bodyPart, weight: Math.round(weight * 100) / 100, reps: Math.round(reps), sets: Math.round(sets) };
 }
 
+export function validMetadata(value: unknown): value is Partial<StorageMeta> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const meta = value as Partial<StorageMeta>;
+  return typeof meta.initialized === 'boolean' &&
+    (meta.isSample === undefined || typeof meta.isSample === 'boolean') &&
+    (meta.tutorialCompleted === undefined || typeof meta.tutorialCompleted === 'boolean');
+}
+
 function readMeta(strict = false): StorageMeta {
   const storage = getStorage();
   if (!storage) {
@@ -179,7 +187,7 @@ function readMeta(strict = false): StorageMeta {
   }
   try {
     const raw = storage.getItem(STORAGE_KEYS.meta);
-    if (!raw) {
+    if (raw === null) {
       return {
         initialized: false,
         isSample: false,
@@ -188,7 +196,8 @@ function readMeta(strict = false): StorageMeta {
       };
     }
     const parsed = JSON.parse(raw) as Record<string, unknown> | null;
-    const initialized = Boolean(parsed && parsed.initialized);
+    if (!validMetadata(parsed)) throw new SyntaxError('Invalid workout metadata');
+    const initialized = Boolean(parsed.initialized);
     const isSample = Boolean(parsed && parsed.isSample);
     const tutorialCompleted =
       parsed && typeof parsed.tutorialCompleted === 'boolean'
@@ -267,13 +276,24 @@ export function sanitizePresetList(list: ReadonlyArray<unknown>): string[] {
   return out;
 }
 
+// A second read under the write lock must see the same identity and order,
+// including for older records that predate IDs or creation timestamps.
+function decodeStoredWorkout(item: unknown, index: number): WorkoutRecord | null {
+  const record = sanitizeWorkout(item, index);
+  if (!record) return null;
+  const raw = item as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || !raw.id) record.id = `legacy_${index}_${record.date}`;
+  if (!Number.isFinite(Number(raw.createdAt))) record.createdAt = index;
+  return record;
+}
+
 function migrateV1ToV2(storage: StorageLike): void {
   const rawWorkouts = storage.getItem(STORAGE_KEYS.workouts);
   if (rawWorkouts) {
     try {
       const parsed: unknown = JSON.parse(rawWorkouts);
       if (Array.isArray(parsed)) {
-        const sanitized = parsed.map((item, idx) => sanitizeWorkout(item, idx));
+        const sanitized = parsed.map(decodeStoredWorkout);
         if (!sanitized.includes(null)) storage.setItem(STORAGE_KEYS.workouts, JSON.stringify(sanitized));
       }
     } catch {
@@ -351,7 +371,7 @@ const META_WARNING = '履歴は保存されましたが、管理情報を更新�
 const LOAD_ERROR = '履歴を読み込めません。ブラウザの保存設定を確認してください。';
 const INVALID_HISTORY = '履歴の形式を確認できないため、上書きを停止しました。';
 
-function encodeWorkout(workout: WorkoutRecord): WorkoutRecord {
+export function encodeWorkout(workout: WorkoutRecord): WorkoutRecord {
   return workout.kind === 'cardio' ? workout : { ...workout, kind: 'strength' };
 }
 
@@ -411,7 +431,7 @@ export function readWorkoutHistory(seedSample = true) {
     if (!Array.isArray(parsed)) return { workouts: [], error: INVALID_HISTORY, isSample: false };
     const workouts: WorkoutRecord[] = [];
     for (const [idx, item] of parsed.entries()) {
-      const workout = sanitizeWorkout(item, idx);
+      const workout = decodeStoredWorkout(item, idx);
       if (!workout) return { workouts: [], error: INVALID_HISTORY, isSample: false };
       workouts.push(workout);
     }
@@ -854,7 +874,9 @@ export function loadCardioDraft(): CardioDraft | null {
       typeof draft.exerciseName === 'string' && draft.exerciseName.trim()
         ? draft.exerciseName.trim()
         : resolveLegacyCardioName(draft.activity, draft.customName);
+    const original = sanitizeWorkout(draft.original);
     return {
+      ...(original?.kind === 'cardio' && original.id === draft.editingId ? { original } : {}),
       date: draft.date,
       editingId: typeof draft.editingId === 'string' ? draft.editingId : null,
       exerciseName,

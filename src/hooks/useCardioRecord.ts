@@ -9,6 +9,7 @@ import {
   type CardioField,
 } from '@/lib/cardio';
 import { normalizeExerciseName, sortWorkoutsNewestFirst } from '@/lib/calculations';
+import { recordChanged } from '@/lib/history';
 import { loadCardioDraft, saveCardioDraft } from '@/lib/storage';
 import type {
   CardioWorkout,
@@ -20,6 +21,7 @@ import type {
 
 function draftForRecord(workout: CardioWorkout): CardioDraft {
   return {
+    original: workout,
     editingId: workout.id,
     date: workout.date,
     exerciseName: workout.exerciseName,
@@ -33,7 +35,7 @@ interface CardioRecordOptions {
   hydrated: boolean;
   workouts: ReadonlyArray<WorkoutRecord>;
   confirmAction: (options: ConfirmModalOptions) => Promise<boolean>;
-  onSave: (input: CardioWorkoutInput, editingId: string | null) => WorkoutSaveResult;
+  onSave: (input: CardioWorkoutInput, original: CardioWorkout | null) => Promise<WorkoutSaveResult>;
   onSaved: (date: string, exerciseName: string, message: string, status: 'saved' | 'partial') => void;
 }
 
@@ -51,11 +53,12 @@ export function useCardioRecord({ hydrated, workouts, confirmAction, onSave, onS
     const saved = loadCardioDraft();
     if (!saved) return;
     if (saved.editingId) {
-      const original = workouts.find((workout) => workout.id === saved.editingId);
+      const original = saved.original ?? workouts.find((workout) => workout.id === saved.editingId);
       if (original?.kind !== 'cardio') {
         saveCardioDraft(null);
         return;
       }
+      saved.original = original;
       initialDraft.current = draftForRecord(original);
     }
     // Older drafts could be saved before an exercise was selected.
@@ -178,11 +181,11 @@ export function useCardioRecord({ hydrated, workouts, confirmAction, onSave, onS
     return null;
   }
 
-  function save() {
+  async function save() {
     if (!draft || changing) return;
     const input = validatedInput();
     if (!input) return;
-    const result = onSave(input, draft.editingId);
+    const result = await onSave(input, draft.original ?? null);
     if (result.status === 'failed') {
       setError({ message: `${result.message} 入力内容はこの画面に残っています。` });
       return;
@@ -194,13 +197,20 @@ export function useCardioRecord({ hydrated, workouts, confirmAction, onSave, onS
     onSaved(input.date, input.exerciseName, message, result.status);
   }
 
+  const latest = editingId ? workouts.find(w => w.id === editingId) : undefined;
+  const conflicted = Boolean(draft?.original && recordChanged(draft.original, latest));
+  const conflictMessage = latest?.kind === 'cardio'
+    ? `別のタブで変更されました。最新の記録：${latest.date} ${latest.exerciseName} ${formatCardioSummary(latest)} ${latest.memo}`
+    : '別のタブで削除されました。入力内容を控えてから編集を終了してください。';
+
   return {
+    conflicted,
     query,
     setQuery,
     exerciseName,
     previous,
     draft,
-    error,
+    error: conflicted ? { message: conflictMessage, field: undefined } : error,
     clearError: () => setError(null),
     changing,
     beginChange: () => {
