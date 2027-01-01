@@ -8,6 +8,8 @@ export type PeriodValue = 7 | 14 | 30 | 'all';
 
 export type GrowthMetric = 'oneRM' | 'volume';
 
+export type CardioGrowthMetric = 'distance' | 'duration' | 'pace';
+
 export type BalanceChartType = 'radar' | 'bar';
 
 export type BalanceMetric = 'weeklyAdjusted' | 'sets' | 'volume';
@@ -30,19 +32,36 @@ export interface BodyPartConfig {
 export interface PeriodOption {
   value: PeriodValue;
   label: string;
+  shortLabel: string;
 }
 
-export interface Workout {
+interface WorkoutRecordFields {
   id: string;
   date: string;
-  bodyPart: BodyPartId;
   exerciseName: string;
-  weight: number;
-  reps: number;
-  sets: number;
   memo: string;
   createdAt: number;
 }
+
+export interface Workout extends WorkoutRecordFields {
+  kind?: 'strength';
+  bodyPart: BodyPartId;
+  weight: number;
+  reps: number;
+  sets: number;
+}
+
+export type CardioActivity = 'walk' | 'run' | 'bike' | 'other';
+
+export interface CardioWorkout extends WorkoutRecordFields {
+  kind: 'cardio';
+  durationMinutes?: number;
+  distanceMeters?: number;
+}
+
+export type WorkoutRecord = Workout | CardioWorkout;
+export type CardioWorkoutInput = Omit<CardioWorkout, 'id' | 'createdAt'>;
+export type HistoryFilter = 'all' | 'cardio' | BodyPartId;
 
 export interface WorkoutInput {
   id?: string;
@@ -76,7 +95,8 @@ export interface RealtimeDraft {
   sets: RealtimeSetRow[];
 }
 
-export type ExercisePresetsMap = Record<BodyPartId, string[]>;
+export type ExerciseGroup = BodyPartId | 'cardio';
+export type ExercisePresetsMap = Record<ExerciseGroup, string[]>;
 
 export interface StorageMeta {
   initialized: boolean;
@@ -183,6 +203,63 @@ export interface UniqueExerciseSummary {
   bestOneRM: number;
 }
 
+export interface GrowthExerciseSummary {
+  key: string;
+  kind: 'strength' | 'cardio';
+  name: string;
+  group: ExerciseGroup;
+  count: number;
+  lastDate: string;
+}
+
+export interface CardioSessionDetail {
+  id: string;
+  durationMinutes?: number;
+  distanceMeters?: number;
+  paceSecPerKm: number | null;
+}
+
+export interface CardioSessionHistoryEntry {
+  id: string;
+  date: string;
+  exerciseName: string;
+  memo: string;
+  durationMinutes?: number;
+  distanceMeters?: number;
+  distanceKm: number | null;
+  paceSecPerKm: number | null;
+  recordIds: string[];
+  details: CardioSessionDetail[];
+  isMultiRecord: boolean;
+  isFirstRecord: boolean;
+  isDistancePR: boolean;
+  isDurationPR: boolean;
+  isPacePR: boolean;
+}
+
+export interface CardioExerciseHistoryResult {
+  entries: CardioSessionHistoryEntry[];
+  bestDistanceMeters: number | null;
+  bestDistanceDate: string | null;
+  bestDurationMinutes: number | null;
+  bestDurationDate: string | null;
+  bestPaceSecPerKm: number | null;
+  bestPaceDate: string | null;
+  latestEntry: CardioSessionHistoryEntry | null;
+  totalSessions: number;
+}
+
+export interface CardioExercisePeriodHistoryResult extends CardioExerciseHistoryResult {
+  period: PeriodValue;
+  allTimeBestDistanceMeters: number | null;
+  allTimeBestDistanceDate: string | null;
+  allTimeBestDurationMinutes: number | null;
+  allTimeBestDurationDate: string | null;
+  allTimeBestPaceSecPerKm: number | null;
+  allTimeBestPaceDate: string | null;
+  allTimeTotalSessions: number;
+}
+
 export interface PRCheckResult {
   hasHistory: boolean;
   isOneRMPR: boolean;
@@ -254,6 +331,9 @@ export interface CalendarDayCell {
   count: number;
   totalSets: number;
   totalVolume: number;
+  cardioMinutes: number;
+  cardioMeters: number;
+  hasCardio: boolean;
   bodyParts: CalendarBodyPartBadge[];
 }
 
@@ -264,6 +344,8 @@ export interface CalendarMonthData {
   trainedDaysCount: number;
   monthTotalWorkouts: number;
   monthTotalSets: number;
+  monthCardioMinutes: number;
+  monthCardioMeters: number;
   cells: CalendarDayCell[];
 }
 
@@ -366,7 +448,7 @@ export type BuildWorkoutsFromRealtimeResult =
 export type ParseWorkoutsResult =
   | {
       ok: true;
-      workouts: Workout[];
+      workouts: WorkoutRecord[];
       totalCount: number;
       validCount: number;
       skippedCount: number;
@@ -386,7 +468,7 @@ export type ParseWorkoutsResult =
 
 export interface ApplyImportedWorkoutsResult {
   save: WorkoutSaveResult;
-  workouts: Workout[];
+  workouts: WorkoutRecord[];
   mode: ImportMode;
   addedCount: number;
   duplicateCount: number;

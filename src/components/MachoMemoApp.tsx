@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { BalanceView } from '@/components/balance/BalanceView';
 import { GrowthView } from '@/components/growth/GrowthView';
 import { HistoryView } from '@/components/history/HistoryView';
@@ -16,6 +16,7 @@ import { TutorialOverlay } from '@/components/overlays/TutorialOverlay';
 import { RecordView } from '@/components/record/RecordView';
 import { StickySaveBar } from '@/components/record/StickySaveBar';
 import { IntervalTimerDock } from '@/components/timer/IntervalTimerDock';
+import { useCardioRecord } from '@/hooks/useCardioRecord';
 import { useConfirmModal } from '@/hooks/useConfirmModal';
 import { useIntervalTimer } from '@/hooks/useIntervalTimer';
 import { usePlateCalculator } from '@/hooks/usePlateCalculator';
@@ -24,6 +25,7 @@ import { useSwipeNavigation } from '@/hooks/useSwipeNavigation';
 import { useTheme } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
 import { useWorkouts } from '@/hooks/useWorkouts';
+import { formatCardioSummary, isStrengthWorkout, makeGrowthExerciseKey } from '@/lib/cardio';
 import { formatLocalDate, formatWeightDisplay } from '@/lib/calculations';
 import { resolveInitialPlateTarget } from '@/lib/plateCalculator';
 import { clearRealtimeDraft, exportWorkoutsJson, parseWorkoutsJson } from '@/lib/storage';
@@ -31,7 +33,10 @@ import type {
   BalanceChartType,
   BalanceMetric,
   BodyPartId,
+  CardioGrowthMetric,
+  ExerciseGroup,
   GrowthMetric,
+  HistoryFilter,
   ImportMode,
   ImportStatusBannerState,
   ParseWorkoutsResult,
@@ -58,13 +63,15 @@ export function MachoMemoApp() {
   const [selectedExercise, setSelectedExercise] = useState('');
   const [growthPeriod, setGrowthPeriod] = useState<PeriodValue>('all');
   const [growthMetric, setGrowthMetric] = useState<GrowthMetric>('oneRM');
+  const [cardioGrowthMetric, setCardioGrowthMetric] = useState<CardioGrowthMetric>('distance');
+  const [cardioCategorySelected, setCardioCategorySelected] = useState(false);
 
   const [detailTarget, setDetailTarget] = useState<'overview' | BodyPartId | null>(null);
   const [balancePeriod, setBalancePeriod] = useState<PeriodValue>(14);
   const [balanceChartType, setBalanceChartType] = useState<BalanceChartType>('radar');
   const [balanceMetric, setBalanceMetric] = useState<BalanceMetric>('weeklyAdjusted');
 
-  const [historyPartFilter, setHistoryPartFilter] = useState<'all' | BodyPartId>('all');
+  const [historyPartFilter, setHistoryPartFilter] = useState<HistoryFilter>('all');
   const [historyQuery, setHistoryQuery] = useState('');
   const [historyCalendarYear, setHistoryCalendarYear] = useState<number | null>(null);
   const [historyCalendarMonth, setHistoryCalendarMonth] = useState<number | null>(null);
@@ -115,6 +122,7 @@ export function MachoMemoApp() {
     runImport,
   } = useWorkouts(showToast);
 
+  const strengthWorkouts = useMemo(() => workouts.filter(isStrengthWorkout), [workouts]);
   const timerCtrl = useIntervalTimer(showToast);
   const plateCtrl = usePlateCalculator();
 
@@ -124,7 +132,7 @@ export function MachoMemoApp() {
   }, []);
 
   const recordCtrl = useRealtimeRecord({
-    workouts,
+    workouts: strengthWorkouts,
     hydrated,
     timerAutoStart: timerCtrl.timer.autoStart,
     showToast,
@@ -133,13 +141,33 @@ export function MachoMemoApp() {
     onWorkoutCompleted: () => timerCtrl.close(),
     onAddBatch: addBatch,
     onUpdateWorkout: editWorkout,
-    onEditStarted: () => selectTab('record'),
-    onExerciseSaved: (name) => setSelectedExercise(name),
+    onEditStarted: () => {
+      setCardioCategorySelected(false);
+      selectTab('record');
+    },
+    onExerciseSaved: (name) => setSelectedExercise(makeGrowthExerciseKey('strength', name)),
   });
 
   const { inWorkout, editingId, exerciseChange } = recordCtrl;
+  const cardio = useCardioRecord({
+    hydrated: hydrated && !historyError && !tutorialOpen,
+    workouts,
+    confirmAction: openConfirm,
+    onSave: (input, id) => (id ? editWorkout(id, [input]) : addBatch([input])),
+    onSaved: (date, name, message, status) => {
+      if (!inWorkout && !editingId) recordCtrl.setSelectedDate(date);
+      setSelectedExercise(makeGrowthExerciseKey('cardio', name));
+      if (status === 'saved') showToast(message, false);
+    },
+  });
+  const cardioActive = cardio.draft !== null;
+  const cardioMode = cardioActive || (!tutorialOpen && !inWorkout && !editingId && cardioCategorySelected);
+  const recording = inWorkout || cardioActive;
+  const hideTimer = cardioActive || (cardioMode && activeTab === 'record');
   const showWorkout = tutorialOpen ? tutorialWorkout : inWorkout;
-  const showSaveBar = activeTab === 'record' && !exerciseChange && (showWorkout || Boolean(editingId));
+  const showSaveBar = activeTab === 'record' && (cardioActive
+    ? !cardio.changing
+    : !exerciseChange && (showWorkout || Boolean(editingId)));
 
   const isAnyModalOpen =
     detailTarget !== null || settingsModalOpen || confirmOpen || presetModalOpen || plateCalcOpen || pendingImport !== null;
@@ -156,7 +184,7 @@ export function MachoMemoApp() {
   const { appMainRef, swipeStageRef, registerViewRef, resetVisuals } = useSwipeNavigation({
     activeTab,
     onSelectTab: selectTab,
-    disabled: inWorkout || isBackgroundBlocked,
+    disabled: recording || isBackgroundBlocked,
   });
 
   useEffect(() => {
@@ -167,8 +195,8 @@ export function MachoMemoApp() {
 
   useEffect(() => {
     document.body.classList.toggle('is-record-tab', showSaveBar);
-    document.body.classList.toggle('is-workout', inWorkout);
-  }, [inWorkout, showSaveBar]);
+    document.body.classList.toggle('is-workout', recording);
+  }, [recording, showSaveBar]);
 
   useEffect(() => {
     document.body.classList.toggle('is-tutorial-open', tutorialOpen);
@@ -210,12 +238,13 @@ export function MachoMemoApp() {
   const onWorkoutBack = useEffectEvent(() => {
     if (confirmOpen) cancelConfirm();
     else if (plateCalcOpen) handleClosePlateCalc();
+    else if (cardioActive) void cardio.cancel();
     else void recordCtrl.leaveWorkout();
   });
 
   // Keep one same-page entry while recording so browser Back uses the same discard guard.
   useEffect(() => {
-    if (!inWorkout) return;
+    if (!recording) return;
     const pushWorkout = () => window.history.pushState({ liftlogWorkout: true }, '');
     if (!window.history.state?.liftlogWorkout) pushWorkout();
     const handlePop = () => {
@@ -227,18 +256,34 @@ export function MachoMemoApp() {
       window.removeEventListener('popstate', handlePop);
       if (window.history.state?.liftlogWorkout) window.history.back();
     };
-  }, [inWorkout]);
+  }, [recording]);
+
+  const wasCardioActive = useRef(false);
+  useEffect(() => {
+    if (cardioActive) {
+      dismissNotice();
+      setCardioCategorySelected(true);
+    }
+    if (cardioActive || wasCardioActive.current) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      const target = cardioActive
+        ? null
+        : document.querySelector<HTMLElement>('#bodyPartSelector [data-body-part="cardio"]');
+      (target ?? document.getElementById('record-heading'))?.focus({ preventScroll: true });
+    }
+    wasCardioActive.current = cardioActive;
+  }, [cardioActive, cardio.changing, dismissNotice]);
 
   const prevInWorkoutRef = useRef(inWorkout);
   const prevEditingIdRef = useRef<string | null>(editingId);
 
   const changingExercise = exerciseChange !== null;
   useEffect(() => {
-    if (!inWorkout) return;
+    if (!inWorkout || cardioActive) return;
     dismissNotice();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     document.getElementById('record-heading')?.focus({ preventScroll: true });
-  }, [inWorkout, changingExercise, dismissNotice]);
+  }, [inWorkout, cardioActive, changingExercise, dismissNotice]);
 
   useEffect(() => {
     const leftWorkout = prevInWorkoutRef.current && !inWorkout;
@@ -261,16 +306,62 @@ export function MachoMemoApp() {
     [resetVisuals, selectTab, tutorialOpen]
   );
 
+  const handleStartEdit = (id: string) => {
+    const target = workouts.find((workout) => workout.id === id);
+    if (target?.kind === 'cardio') {
+      setCardioCategorySelected(true);
+      cardio.edit(target);
+      handleSelectTab('record');
+    } else {
+      setCardioCategorySelected(false);
+      recordCtrl.startEditWorkout(id);
+    }
+  };
+
+  const handleSelectCategory = (group: ExerciseGroup) => {
+    if (group === 'cardio') {
+      setCardioCategorySelected(true);
+      cardio.clearError();
+      return;
+    }
+    setCardioCategorySelected(false);
+    recordCtrl.selectBodyPart(group);
+  };
+
+  const handleSelectExercise = (name: string, groupOverride?: ExerciseGroup) => {
+    if (cardioActive) {
+      cardio.selectExercise(name, recordCtrl.selectedDate);
+      return;
+    }
+    if (tutorialOpen) {
+      recordCtrl.updateExerciseName(name);
+      return;
+    }
+    const targetGroup =
+      groupOverride ?? (cardioCategorySelected ? 'cardio' : recordCtrl.selectedBodyPart);
+    if (targetGroup === 'cardio') {
+      setCardioCategorySelected(true);
+      if (recordCtrl.selectedDate) recordCtrl.updateExerciseName('');
+      cardio.selectExercise(name, recordCtrl.selectedDate);
+      return;
+    }
+    setCardioCategorySelected(false);
+    recordCtrl.selectPresetExercise(name, targetGroup);
+  };
+
   const handleDeleteHistoryItem = useCallback(
     async (id: string) => {
       const workout = workouts.find((entry) => entry.id === id);
       if (!workout) return false;
-      const { date, exerciseName, weight, reps, sets } = workout;
+      const { date, exerciseName } = workout;
+      const summary = workout.kind === 'cardio'
+        ? formatCardioSummary(workout)
+        : `${formatWeightDisplay(workout.weight)} × ${workout.reps}回 × ${workout.sets}セット`;
       const ok = await openConfirm({
         title: '記録を削除',
         message: [
           `${date}　${exerciseName}`,
-          `${formatWeightDisplay(weight)} × ${reps}回 × ${sets}セット`,
+          summary,
           'この記録を削除しますか？削除した記録は元に戻せません。',
         ].join('\n'),
         confirmLabel: '削除する',
@@ -299,6 +390,7 @@ export function MachoMemoApp() {
     if (!ok) return;
     const today = new Date();
     if (!clearAll()) return;
+    cardio.reset();
     setSelectedExercise('');
     setHistorySelectedDate(null);
     setHistoryCalendarYear(today.getFullYear());
@@ -309,7 +401,7 @@ export function MachoMemoApp() {
     setSettingsModalOpen(false);
     showToast('全データを削除しました', false);
     requestAnimationFrame(() => settingsBtnRef.current?.focus());
-  }, [clearAll, openConfirm, recordCtrl, showToast, workouts.length]);
+  }, [cardio, clearAll, openConfirm, recordCtrl, showToast, workouts.length]);
 
   const handleExportJson = useCallback(() => {
     const json = exportWorkoutsJson(workouts, {
@@ -414,7 +506,10 @@ export function MachoMemoApp() {
       setPendingImport(null);
       setSelectedExercise('');
       setHistorySelectedDate(null);
-      if (mode === 'replace') clearRealtimeDraft();
+      if (mode === 'replace') {
+        clearRealtimeDraft();
+        cardio.reset();
+      }
       recordCtrl.resetFormToCreateMode(formatLocalDate(new Date()));
       if (importResult.workouts.length > 0) {
         const latest = [...importResult.workouts].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
@@ -436,7 +531,7 @@ export function MachoMemoApp() {
         settingsBtnRef.current?.focus({ preventScroll: true });
       });
     },
-    [pendingImport, recordCtrl, runImport, showToast, timerCtrl]
+    [cardio, pendingImport, recordCtrl, runImport, showToast, timerCtrl]
   );
 
   const handleCloseImportModal = useCallback(() => {
@@ -512,7 +607,7 @@ export function MachoMemoApp() {
   );
 
   const handleAddPreset = useCallback(
-    (part: BodyPartId, name: string) => {
+    (part: ExerciseGroup, name: string) => {
       const result = addPreset(part, name);
       if (result.added) {
         showToast(`「${name.trim()}」をよく使う種目に追加しました`, false);
@@ -524,7 +619,7 @@ export function MachoMemoApp() {
   );
 
   const handleRemovePreset = useCallback(
-    (part: BodyPartId, name: string) => {
+    (part: ExerciseGroup, name: string) => {
       removePreset(part, name);
       showToast(`「${name}」をよく使う種目から削除しました`, false);
     },
@@ -532,9 +627,9 @@ export function MachoMemoApp() {
   );
 
   const handleResetPresets = useCallback(
-    (part: BodyPartId) => {
+    (part: ExerciseGroup) => {
       resetPresets(part);
-      showToast('この部位のよく使う種目を初期値に戻しました', false);
+      showToast('よく使う種目を初期値に戻しました', false);
     },
     [resetPresets, showToast]
   );
@@ -632,7 +727,7 @@ export function MachoMemoApp() {
 
   return (
     <>
-      {!inWorkout && (
+      {!recording && (
         <AppHeader
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
@@ -654,11 +749,13 @@ export function MachoMemoApp() {
       >
         <div id="swipeStage" ref={swipeStageRef} className="swipe-stage">
           <RecordView
-            inWorkout={showWorkout}
-            changingFrom={changingExercise ? recordCtrl.exerciseName : null}
-            onBeginExerciseChange={inWorkout ? recordCtrl.beginExerciseChange : undefined}
-            onBack={recordCtrl.leaveWorkout}
-            selectionError={recordCtrl.realtimeError || historyError}
+            inWorkout={showWorkout || cardioActive}
+            changingFrom={cardioActive
+              ? (cardio.changing ? cardio.exerciseName : null)
+              : (changingExercise ? recordCtrl.exerciseName : null)}
+            onBeginExerciseChange={cardioActive ? cardio.beginChange : inWorkout ? recordCtrl.beginExerciseChange : undefined}
+            onBack={cardioActive ? cardio.cancel : recordCtrl.leaveWorkout}
+            selectionError={(cardioMode ? cardio.error?.message : recordCtrl.realtimeError) || historyError}
             isActive={activeTab === 'record'}
             skipAnimation={skipTabAnimation}
             presetModalOpen={presetModalOpen}
@@ -669,24 +766,38 @@ export function MachoMemoApp() {
             onOpenPlateCalc={handleOpenPlateCalc}
             viewRef={registerViewRef('record')}
             workouts={workouts}
+            strengthWorkouts={strengthWorkouts}
+            cardio={cardio}
+            cardioMode={cardioMode}
+            showCardioCategory={hydrated && !tutorialOpen}
             exercisePresets={exercisePresets}
-            selectedDate={recordCtrl.selectedDate}
-            onChangeDate={recordCtrl.setSelectedDate}
+            selectedDate={cardio.draft?.date ?? recordCtrl.selectedDate}
+            onChangeDate={(date) => {
+              if (cardioActive) cardio.update({ date });
+              else {
+                if (cardioMode) cardio.clearError();
+                recordCtrl.setSelectedDate(date);
+              }
+            }}
             selectedBodyPart={
               exerciseChange?.bodyPart ??
               (tutorialOpen && usingSampleData ? 'chest' : recordCtrl.selectedBodyPart)
             }
-            onSelectBodyPart={recordCtrl.selectBodyPart}
+            onSelectCategory={handleSelectCategory}
             exerciseName={
-              exerciseChange?.name ??
-              (tutorialOpen && usingSampleData
-                ? 'ベンチプレス'
-                : showWorkout && tutorialOpen && !recordCtrl.exerciseName
-                ? 'ベンチプレス'
-                : recordCtrl.exerciseName)
+              cardioActive
+                ? cardio.changing
+                  ? cardio.query
+                  : cardio.exerciseName
+                : exerciseChange?.name ??
+                  (tutorialOpen && usingSampleData
+                    ? 'ベンチプレス'
+                    : showWorkout && tutorialOpen && !recordCtrl.exerciseName
+                    ? 'ベンチプレス'
+                    : recordCtrl.exerciseName)
             }
-            onChangeExerciseName={recordCtrl.updateExerciseName}
-            onSelectPresetExercise={tutorialOpen ? recordCtrl.updateExerciseName : recordCtrl.selectPresetExercise}
+            onChangeExerciseName={cardioActive ? cardio.setQuery : recordCtrl.updateExerciseName}
+            onSelectPresetExercise={handleSelectExercise}
             onOpenPresetEditor={() => setPresetModalOpen(true)}
             memo={recordCtrl.memo}
             onChangeMemo={recordCtrl.updateMemo}
@@ -694,7 +805,7 @@ export function MachoMemoApp() {
             activeWeightIdx={recordCtrl.activeWeightIdx}
             setActiveWeightIdx={recordCtrl.setActiveWeightIdx}
             fieldError={recordCtrl.fieldError}
-            editingId={recordCtrl.editingId}
+            editingId={cardioMode ? null : recordCtrl.editingId}
             prevSession={recordCtrl.prevSession}
             progressStats={recordCtrl.progressStats}
             inputExerciseRef={recordCtrl.inputExerciseRef}
@@ -713,7 +824,7 @@ export function MachoMemoApp() {
             onRemoveSet={recordCtrl.removeSetRow}
             onAddSet={recordCtrl.addSetRow}
             onCancelEdit={recordCtrl.exitEditMode}
-            onStartEditWorkout={recordCtrl.startEditWorkout}
+            onStartEditWorkout={handleStartEdit}
           />
 
           <GrowthView
@@ -726,6 +837,8 @@ export function MachoMemoApp() {
             onChangeGrowthPeriod={setGrowthPeriod}
             growthMetric={growthMetric}
             onChangeGrowthMetric={setGrowthMetric}
+            cardioGrowthMetric={cardioGrowthMetric}
+            onChangeCardioGrowthMetric={setCardioGrowthMetric}
           />
 
           <BalanceView
@@ -733,7 +846,7 @@ export function MachoMemoApp() {
             onDetail={setDetailTarget}
             isActive={activeTab === 'balance'}
             viewRef={registerViewRef('balance')}
-            workouts={workouts}
+            workouts={strengthWorkouts}
             balancePeriod={balancePeriod}
             onChangeBalancePeriod={setBalancePeriod}
             balanceChartType={balanceChartType}
@@ -759,13 +872,19 @@ export function MachoMemoApp() {
             onSelectCalendarDate={handleSelectCalendarDate}
             onClearSelectedDate={() => setHistorySelectedDate(null)}
             onAddForDate={(targetDate) => {
+              if (historyPartFilter === 'cardio') {
+                setCardioCategorySelected(true);
+              } else if (historyPartFilter !== 'all') {
+                setCardioCategorySelected(false);
+                recordCtrl.selectBodyPart(historyPartFilter);
+              }
               recordCtrl.resetFormToCreateMode(targetDate);
               handleSelectTab('record');
               requestAnimationFrame(() => {
                 recordCtrl.inputExerciseRef.current?.focus();
               });
             }}
-            onEditWorkout={recordCtrl.startEditWorkout}
+            onEditWorkout={handleStartEdit}
             onDeleteWorkout={handleDeleteHistoryItem}
             importStatusBanner={importStatusBanner}
             onDismissImportStatus={() => setImportStatusBanner(null)}
@@ -775,9 +894,9 @@ export function MachoMemoApp() {
 
       <div
         ref={bottomDockRef}
-        className={`bottom-dock-stack${showSaveBar ? ' has-save-bar' : ''}${timerCtrl.timer.visible ? ' has-timer' : ''}${timerCtrl.timer.visible && timerCtrl.timer.compact ? ' is-timer-compact' : ''}`}
+        className={`bottom-dock-stack${showSaveBar ? ' has-save-bar' : ''}${timerCtrl.timer.visible && !hideTimer ? ' has-timer' : ''}${timerCtrl.timer.visible && !hideTimer && timerCtrl.timer.compact ? ' is-timer-compact' : ''}`}
       >
-        <IntervalTimerDock
+        {!hideTimer && <IntervalTimerDock
           timer={timerCtrl.timer}
           isFlashing={timerCtrl.isFlashing}
           inert={isBackgroundBlocked}
@@ -791,27 +910,28 @@ export function MachoMemoApp() {
           onExpandFromCompact={timerCtrl.expandFromCompact}
           onClose={() => timerCtrl.close({ allowUndo: true })}
           onSelectPreset={(sec) => timerCtrl.start(sec)}
-        />
+        />}
 
         {showSaveBar ? (
           <StickySaveBar
-            completedCount={recordCtrl.progressStats.completedCount}
-            totalCount={recordCtrl.progressStats.totalCount}
+            cardio={cardio.draft}
+            completedCount={cardio.draft ? 0 : recordCtrl.progressStats.completedCount}
+            totalCount={cardioActive ? 1 : recordCtrl.progressStats.totalCount}
             completedVolume={recordCtrl.progressStats.completedVolume}
             bestOneRM={recordCtrl.progressStats.bestOneRM}
-            editingId={recordCtrl.editingId}
-            realtimeError={recordCtrl.realtimeError || historyError}
-            onFinish={recordCtrl.handleFinishWorkout}
+            editingId={cardio.draft ? cardio.draft.editingId : recordCtrl.editingId}
+            realtimeError={(cardioActive ? cardio.error?.message : recordCtrl.realtimeError) || historyError}
+            onFinish={cardioActive ? cardio.save : recordCtrl.handleFinishWorkout}
             inert={isBackgroundBlocked}
           />
         ) : null}
       </div>
 
-      {!inWorkout && <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isBackgroundBlocked} />}
+      {!recording && <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} inert={isBackgroundBlocked} />}
 
       <PresetEditorModal
         isOpen={presetModalOpen}
-        initialBodyPart={recordCtrl.selectedBodyPart}
+        initialBodyPart={cardioMode ? 'cardio' : recordCtrl.selectedBodyPart}
         exercisePresets={exercisePresets}
         workouts={workouts}
         onClose={handleClosePresetModal}

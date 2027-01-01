@@ -484,3 +484,41 @@ export function TabHistoryIcon(): ReactElement {
     </svg>
   );
 }
+
+export function ChevronLeftIcon(): ReactElement {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M15 18l-6-6 6-6" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon(): ReactElement {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M9 18l6-6-6-6" />
+    </svg>
+  );
+}

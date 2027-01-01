@@ -3,31 +3,33 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckIcon, ChevronDownIcon } from '@/components/icons/UiIcons';
 import { normalizeExerciseName, normalizeForSearch } from '@/lib/calculations';
-import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
-import type { BodyPartId, ExercisePresetsMap, Workout } from '@/types/workout';
+import { BODY_PARTS, EXERCISE_GROUPS, EXERCISE_GROUP_MAP } from '@/lib/constants';
+import type { ExerciseGroup, ExercisePresetsMap, WorkoutRecord } from '@/types/workout';
 
 interface ExerciseOption {
   name: string;
   normalized: string;
   searchKey: string;
   group: 'current' | 'other';
-  bodyPart: BodyPartId;
+  bodyPart: ExerciseGroup;
   isPreset: boolean;
 }
 
 interface ExerciseComboboxProps {
   submitLabel?: '開始' | '変更';
+  restrictKind?: 'strength' | 'cardio';
   inputRef: React.RefObject<HTMLInputElement | null>;
   value: string;
-  selectedBodyPart: BodyPartId;
+  selectedBodyPart: ExerciseGroup;
   exercisePresets: ExercisePresetsMap;
-  workouts: ReadonlyArray<Workout>;
+  workouts: ReadonlyArray<WorkoutRecord>;
   onChange: (value: string) => void;
-  onSelectOption: (name: string, bodyPart: BodyPartId) => void;
+  onSelectOption: (name: string, bodyPart: ExerciseGroup) => void;
 }
 
 export function ExerciseCombobox({
   submitLabel,
+  restrictKind,
   inputRef,
   value,
   selectedBodyPart,
@@ -47,8 +49,9 @@ export function ExerciseCombobox({
     const seen = new Set<string>();
     const options: ExerciseOption[] = [];
 
-    const appendPartOptions = (partId: BodyPartId, group: 'current' | 'other') => {
-      const partObj = BODY_PART_MAP[partId];
+    const appendPartOptions = (partId: ExerciseGroup, group: 'current' | 'other') => {
+      const kindKey = partId === 'cardio' ? 'cardio' : 'strength';
+      const partObj = EXERCISE_GROUP_MAP[partId];
       const presetList = Array.isArray(exercisePresets[partId])
         ? exercisePresets[partId]
         : partObj
@@ -58,8 +61,9 @@ export function ExerciseCombobox({
       for (const presetName of presetList) {
         const trimmed = presetName.trim();
         const norm = normalizeExerciseName(trimmed);
-        if (!norm || seen.has(norm)) continue;
-        seen.add(norm);
+        const dedupKey = `${kindKey}:${norm}`;
+        if (!norm || seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
         options.push({
           name: trimmed,
           normalized: norm,
@@ -71,11 +75,12 @@ export function ExerciseCombobox({
       }
 
       for (const w of workouts) {
-        if (w.bodyPart !== partId || !w.exerciseName) continue;
+        if ((w.kind === 'cardio' ? 'cardio' : w.bodyPart) !== partId || !w.exerciseName) continue;
         const trimmed = w.exerciseName.trim();
         const norm = normalizeExerciseName(trimmed);
-        if (!norm || seen.has(norm)) continue;
-        seen.add(norm);
+        const dedupKey = `${kindKey}:${norm}`;
+        if (!norm || seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
         options.push({
           name: trimmed,
           normalized: norm,
@@ -88,14 +93,16 @@ export function ExerciseCombobox({
     };
 
     appendPartOptions(selectedBodyPart, 'current');
-    for (const part of BODY_PARTS) {
+    if (restrictKind === 'cardio') return options;
+    const otherGroups = restrictKind === 'strength' ? BODY_PARTS : EXERCISE_GROUPS;
+    for (const part of otherGroups) {
       if (part.id !== selectedBodyPart) {
         appendPartOptions(part.id, 'other');
       }
     }
 
     return options;
-  }, [exercisePresets, selectedBodyPart, workouts]);
+  }, [exercisePresets, restrictKind, selectedBodyPart, workouts]);
 
   const normalizedQuery = normalizeExerciseName(value);
   const searchQuery = normalizeForSearch(value);
@@ -140,7 +147,7 @@ export function ExerciseCombobox({
     };
   }, [isOpen]);
 
-  const commitSelection = (name: string, bodyPart: BodyPartId) => {
+  const commitSelection = (name: string, bodyPart: ExerciseGroup) => {
     onSelectOption(name, bodyPart);
     setIsOpen(false);
     setShowAllOnOpen(false);
@@ -195,21 +202,21 @@ export function ExerciseCombobox({
     }
   };
 
-  const selectedPartLabel = BODY_PART_MAP[selectedBodyPart]?.label || '';
+  const selectedPartLabel = EXERCISE_GROUP_MAP[selectedBodyPart]?.label || '';
   const activeOptionId =
     isOpen && highlightedIndex >= 0 && flatVisibleOptions[highlightedIndex]
       ? `${optionIdPrefix}-opt-${highlightedIndex}`
       : undefined;
 
   const renderOption = (opt: ExerciseOption, flatIdx: number) => {
-    const partMeta = BODY_PART_MAP[opt.bodyPart];
+    const partMeta = EXERCISE_GROUP_MAP[opt.bodyPart];
     const isSelected = normalizedQuery !== '' && opt.normalized === normalizedQuery;
     const isHighlighted = flatIdx === highlightedIndex;
     const badgeLabel = opt.group === 'current' ? (opt.isPreset ? 'よく使う' : '履歴') : partMeta?.label || '';
 
     return (
       <button
-        key={`${opt.group}-${opt.normalized}`}
+        key={`${opt.group}-${opt.bodyPart}-${opt.normalized}`}
         id={`${optionIdPrefix}-opt-${flatIdx}`}
         type="button"
         role="option"
@@ -220,7 +227,10 @@ export function ExerciseCombobox({
         onClick={() => commitSelection(opt.name, opt.bodyPart)}
       >
         <span className="exercise-combo-option-main">
-          <span className="part-dot" style={{ background: partMeta ? partMeta.color : '#64748b' }} />
+          <span
+            className={`part-dot${opt.bodyPart === 'cardio' ? ' is-cardio-dot' : ''}`}
+            style={opt.bodyPart === 'cardio' ? undefined : { background: partMeta ? partMeta.color : '#64748b' }}
+          />
           <span className="exercise-combo-option-name">{opt.name}</span>
         </span>
         <span className="exercise-combo-option-meta">
@@ -347,7 +357,9 @@ export function ExerciseCombobox({
               ) : null}
               {otherGroupOptions.length > 0 ? (
                 <div className="exercise-combo-group">
-                  <div className="exercise-combo-group-label">他の部位の種目</div>
+                  <div className="exercise-combo-group-label">
+                    {restrictKind === 'strength' ? '他の部位の種目' : '他のカテゴリの種目'}
+                  </div>
                   {otherGroupOptions.map((opt, idx) => renderOption(opt, currentGroupOptions.length + idx))}
                 </div>
               ) : null}

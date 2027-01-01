@@ -20,12 +20,13 @@ import {
 } from '@/lib/storage';
 import type {
   ApplyImportedSettingsResult,
-  BodyPartId,
+  ExerciseGroup,
   ExercisePresetsMap,
   ImportMode,
   ParseWorkoutsResult,
   ToastVariant,
-  Workout,
+  WorkoutRecord,
+  CardioWorkoutInput,
   WorkoutInput,
   WorkoutSaveResult,
 } from '@/types/workout';
@@ -34,7 +35,7 @@ type ShowToastFn = (message: string, variant?: boolean | ToastVariant) => void;
 
 export function useWorkouts(showToast: ShowToastFn) {
   const [hydrated, setHydrated] = useState(false);
-  const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [workouts, setWorkouts] = useState<WorkoutRecord[]>([]);
   const [exercisePresets, setExercisePresets] = useState<ExercisePresetsMap>(() => getDefaultPresets());
   const [usingSampleData, setUsingSampleData] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
@@ -53,7 +54,7 @@ export function useWorkouts(showToast: ShowToastFn) {
     return onStorageError((err) => showToast(err.message, 'error'));
   }, [showToast]);
 
-  const applySave = useCallback((result: { workouts: Workout[]; save: WorkoutSaveResult }) => {
+  const applySave = useCallback((result: { workouts: WorkoutRecord[]; save: WorkoutSaveResult }) => {
     if (result.save.status !== 'failed') {
       setWorkouts(result.workouts);
       setUsingSampleData(false);
@@ -75,7 +76,7 @@ export function useWorkouts(showToast: ShowToastFn) {
   }, [historyError, hydrated, showToast, workouts]);
 
   const addBatch = useCallback(
-    (inputs: ReadonlyArray<WorkoutInput>): WorkoutSaveResult => {
+    (inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>): WorkoutSaveResult => {
       const current = getHistoryForWrite();
       if (!current) return { status: 'failed', message: '履歴を読み込めないため保存できません。' };
       return applySave(addWorkoutsBatch(current, inputs));
@@ -84,7 +85,7 @@ export function useWorkouts(showToast: ShowToastFn) {
   );
 
   const editWorkout = useCallback(
-    (id: string, inputs: ReadonlyArray<WorkoutInput>): WorkoutSaveResult => {
+    (id: string, inputs: ReadonlyArray<WorkoutInput | CardioWorkoutInput>): WorkoutSaveResult => {
       const [first, ...remaining] = inputs;
       if (!first || historyError || !hydrated) return { status: 'failed', message: '編集対象を確認してください。' };
       return applySave(updateWorkout(workouts, id, first, remaining));
@@ -118,7 +119,7 @@ export function useWorkouts(showToast: ShowToastFn) {
   }, [showToast]);
 
   const addPreset = useCallback(
-    (bodyPart: BodyPartId, name: string) => {
+    (bodyPart: ExerciseGroup, name: string) => {
       const result = addPresetExercise(exercisePresets, bodyPart, name);
       if (result.added) {
         setExercisePresets(result.presets);
@@ -129,7 +130,7 @@ export function useWorkouts(showToast: ShowToastFn) {
   );
 
   const removePreset = useCallback(
-    (bodyPart: BodyPartId, name: string) => {
+    (bodyPart: ExerciseGroup, name: string) => {
       const next = removePresetExercise(exercisePresets, bodyPart, name);
       setExercisePresets(next);
       return next;
@@ -138,7 +139,7 @@ export function useWorkouts(showToast: ShowToastFn) {
   );
 
   const resetPresets = useCallback(
-    (bodyPart: BodyPartId) => {
+    (bodyPart: ExerciseGroup) => {
       const next = resetBodyPartPresets(exercisePresets, bodyPart);
       setExercisePresets(next);
       return next;

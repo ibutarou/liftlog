@@ -3,18 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useModalBehavior } from '@/hooks/useModalBehavior';
 import { normalizeExerciseName } from '@/lib/calculations';
-import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
-import type { BodyPartId, ExercisePresetsMap, Workout } from '@/types/workout';
+import { EXERCISE_GROUPS, EXERCISE_GROUP_MAP } from '@/lib/constants';
+import type { ExerciseGroup, ExercisePresetsMap, WorkoutRecord } from '@/types/workout';
 
 interface PresetEditorModalProps {
   isOpen: boolean;
-  initialBodyPart: BodyPartId;
+  initialBodyPart: ExerciseGroup;
   exercisePresets: ExercisePresetsMap;
-  workouts: ReadonlyArray<Workout>;
+  workouts: ReadonlyArray<WorkoutRecord>;
   onClose: () => void;
-  onAddPreset: (part: BodyPartId, name: string) => void;
-  onRemovePreset: (part: BodyPartId, name: string) => void;
-  onResetPart: (part: BodyPartId) => void;
+  onAddPreset: (part: ExerciseGroup, name: string) => void;
+  onRemovePreset: (part: ExerciseGroup, name: string) => void;
+  onResetPart: (part: ExerciseGroup) => void;
 }
 
 export function PresetEditorModal({
@@ -27,7 +27,7 @@ export function PresetEditorModal({
   onRemovePreset,
   onResetPart,
 }: PresetEditorModalProps) {
-  const [modalPart, setModalPart] = useState<BodyPartId>(initialBodyPart);
+  const [modalPart, setModalPart] = useState<ExerciseGroup>(initialBodyPart);
   const [newName, setNewName] = useState('');
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -51,8 +51,8 @@ export function PresetEditorModal({
     onEscape: onClose,
   });
 
-  const targetPart = BODY_PART_MAP[modalPart] ? modalPart : 'chest';
-  const partObj = BODY_PART_MAP[targetPart];
+  const targetPart = modalPart;
+  const partObj = EXERCISE_GROUP_MAP[targetPart];
   const currentPresets = Array.isArray(exercisePresets[targetPart])
     ? exercisePresets[targetPart]
     : [...partObj.presets];
@@ -62,7 +62,7 @@ export function PresetEditorModal({
     const recorded: string[] = [];
     const seen = new Set<string>();
     for (const w of workouts) {
-      if (w.bodyPart !== targetPart || !w.exerciseName) continue;
+      if ((w.kind === 'cardio' ? 'cardio' : w.bodyPart) !== targetPart || !w.exerciseName) continue;
       const key = normalizeExerciseName(w.exerciseName);
       if (!presetKeys.has(key) && !seen.has(key)) {
         seen.add(key);
@@ -112,21 +112,24 @@ export function PresetEditorModal({
         </div>
 
         <div ref={scrollRef} className="modal-body-scroll">
-          <div id="presetModalPartTabs" className="modal-part-tabs" role="tablist" aria-label="編集する部位を選択">
-            {BODY_PARTS.map((part) => {
+          <div id="presetModalPartTabs" className="modal-part-tabs" role="tablist" aria-label="編集するカテゴリを選択">
+            {EXERCISE_GROUPS.map((part) => {
               const selected = part.id === targetPart;
               return (
                 <button
                   key={part.id}
                   type="button"
-                  className={`part-pill${selected ? ' is-selected' : ''}`}
+                  className={`part-pill${part.id === 'cardio' ? ' is-cardio' : ''}${selected ? ' is-selected' : ''}`}
                   data-modal-part={part.id}
                   role="tab"
                   aria-selected={selected}
                   style={{ '--part-color': part.color } as React.CSSProperties}
                   onClick={() => setModalPart(part.id)}
                 >
-                  <span className="part-dot" style={{ background: part.color }} />
+                  <span
+                    className={`part-dot${part.id === 'cardio' ? ' is-cardio-dot' : ''}`}
+                    style={part.id === 'cardio' ? undefined : { background: part.color }}
+                  />
                   <span>{part.label}</span>
                 </button>
               );
@@ -218,7 +221,7 @@ export function PresetEditorModal({
 
         <div className="modal-footer">
           <button type="button" id="resetPresetsBtn" className="btn-ghost-sm" onClick={() => onResetPart(targetPart)}>
-            この部位を初期値に戻す
+            {targetPart === 'cardio' ? '有酸素を初期値に戻す' : 'この部位を初期値に戻す'}
           </button>
           <button type="button" id="donePresetEditBtn" className="btn-primary-sm" onClick={onClose}>
             完了

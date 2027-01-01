@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EmptyGrowthIcon } from '@/components/icons/UiIcons';
 import { formatWeightDisplay } from '@/lib/calculations';
 import {
@@ -42,8 +42,6 @@ export function GrowthChart({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
-  const rawGradientId = useId();
-  const gradientId = `growthArea_${rawGradientId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   const [dimensions, setDimensions] = useState<{ containerWidth: number; viewportWidth: number }>({
     containerWidth: 680,
@@ -199,10 +197,6 @@ export function GrowthChart({
   const linePath = points
     .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
     .join(' ');
-  const areaPath =
-    points.length > 1
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(margin.top + plotH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(margin.top + plotH).toFixed(1)} Z`
-      : '';
 
   const labelStep = Math.max(1, Math.ceil(points.length / maxLabels));
   const minLastGap = Math.max(1, Math.floor(labelStep * 0.6));
@@ -228,12 +222,6 @@ export function GrowthChart({
         }}
       >
         <svg viewBox={`0 0 ${W} ${H}`} className={`growth-svg${isCompact ? ' is-compact' : ''}`} role="img" aria-label="種目成長グラフ">
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--chart-area)" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="var(--chart-area)" stopOpacity="0.01" />
-            </linearGradient>
-          </defs>
           <text x={margin.left} y={isCompact ? 13 : 15} className="chart-unit-label">
             {unitLabel}
           </text>
@@ -271,13 +259,12 @@ export function GrowthChart({
               {p.label}
             </text>
           ))}
-          {areaPath ? <path d={areaPath} fill={`url(#${gradientId})`} /> : null}
           {points.length > 1 ? (
             <path
               d={linePath}
               fill="none"
               stroke="var(--chart-line)"
-              strokeWidth="3"
+              strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -319,9 +306,8 @@ export function GrowthChart({
               >
                 {p.isPR ? (
                   <>
-                    <circle cx={p.x.toFixed(1)} cy={p.y.toFixed(1)} r="10" fill="rgba(245, 158, 11, 0.22)" />
-                    <text x={p.x.toFixed(1)} y={(p.y - 14).toFixed(1)} textAnchor="middle" className="chart-pr-star">
-                      ★ PR
+                    <text x={p.x.toFixed(1)} y={(p.y - 12).toFixed(1)} textAnchor="middle" className="chart-pr-star">
+                      PR
                     </text>
                   </>
                 ) : null}
