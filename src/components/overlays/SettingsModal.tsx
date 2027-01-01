@@ -94,8 +94,8 @@ export function SettingsModal({
             <div className="settings-action-list">
               <div className="settings-action-item">
                 <div className="settings-action-info">
-                  <div className="settings-action-title">完了時にタイマー自動開始</div>
-                  <p className="settings-action-desc">
+                  <div id="settingsAutoTimerLabel" className="settings-action-title">完了時にタイマー自動開始</div>
+                  <p id="settingsAutoTimerDesc" className="settings-action-desc">
                     セット完了（✓）を押すとインターバルタイマーを自動で開始します。
                   </p>
                 </div>
@@ -105,9 +105,11 @@ export function SettingsModal({
                   className={`rt-auto-timer-btn${timerAutoStart ? ' is-on' : ''}`}
                   role="switch"
                   aria-checked={timerAutoStart}
+                  aria-labelledby="settingsAutoTimerLabel"
+                  aria-describedby="settingsAutoTimerDesc"
                   onClick={onToggleTimerAutoStart}
                 >
-                  <span className="rt-switch-pill">{timerAutoStart ? 'ON' : 'OFF'}</span>
+                  <span className="rt-switch-pill" aria-hidden="true">{timerAutoStart ? 'ON' : 'OFF'}</span>
                 </button>
               </div>
             </div>

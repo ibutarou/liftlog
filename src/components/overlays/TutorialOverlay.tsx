@@ -16,39 +16,39 @@ interface TutorialStepDef {
 const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   {
     tab: 'record',
-    selector: '.form-card',
+    selector: '#bodyPartSelector',
     title: 'マチョめもへようこそ！',
-    body: '日々の筋トレを1セットずつ素早く記録し、インターバルタイマーや成長・部位バランスを見える化できます。まずはサンプルデータを使って主な機能をご案内します。',
+    body: '筋トレは部位から、ランニングなどは「有酸素」から記録できます。有酸素は距離か時間だけでもOKです。まずはサンプルデータで主な機能をご案内します。',
   },
   {
     tab: 'record',
     selector: '#presetShortcutsArea',
-    title: 'よく使う種目は自由に編集OK',
-    body: '「編集」ボタンから、よく使う種目の追加・削除を部位ごとにカスタマイズできます。種目が増えすぎず、いつものメニューを1タップで素早く選べます。',
+    title: 'よく使う種目はすぐ開始・編集OK',
+    body: 'いつもの種目はタップですぐに開始できます。「編集」から部位や有酸素ごとに一覧をカスタマイズできます。',
   },
   {
     tab: 'record',
     selector: '#realtimeSetsWrap',
     title: '前回引き継ぎ & 1セットずつ記録',
-    body: '前回の重量・回数を別々にコピーでき、2セット目以降は前のセットを引き継ぎながらチェック1つでインターバルタイマーを開始できます。',
+    body: '筋トレの例です。前回の重量・回数を別々にコピーでき、チェック1つでインターバルタイマーを開始できます。',
   },
   {
     tab: 'growth',
     selector: '#view-growth .chart-panel',
     title: '種目ごとの成長と自己ベストを可視化',
-    body: '推定1RMと総ボリュームの推移をグラフで確認できます。自己ベスト（PR）を更新した日には ★ マークが表示されます。',
+    body: '筋トレの推定1RM・総ボリュームや有酸素の距離・時間・ペースの推移を確認できます。自己ベスト（PR）を更新した実施日には ★ マークが表示されます。',
   },
   {
     tab: 'balance',
     selector: '#balanceChartContainer',
-    title: '部位ごとの週平均を確認',
-    body: '主に鍛えた部位を1セット、補助で使った部位を0.5セットとして週平均を表示します。グラフで傾向を比べ、部位別内訳で実施日や補助分を確認できます。',
+    title: '部位バランスと内訳を確認',
+    body: '週平均換算・直接セット・ボリュームを切り替えて部位の偏りを比べられます。下の部位別内訳も選択した指標に連動します。',
   },
   {
     tab: 'history',
     selector: '.history-calendar-card',
     title: 'カレンダーで実施日を一目で確認',
-    body: 'カレンダー上でトレーニングした日と部位カラーを確認でき、日付タップで記録を絞り込めます。準備ができたら始めましょう！',
+    body: 'カレンダー上で実施日と部位カラーを確認でき、日付タップや矢印キーで記録を絞り込めます。準備ができたら始めましょう！',
     isFinal: true,
   },
 ];
@@ -246,7 +246,7 @@ export function TutorialOverlay({
   const currentStep = TUTORIAL_STEPS[stepIndex] ?? TUTORIAL_STEPS[0];
   const stepBody =
     stepIndex === 0 && !showSampleClearNote
-      ? '日々の筋トレを1セットずつ素早く記録し、インターバルタイマーや成長・部位バランスを見える化できます。主な機能をご案内します。'
+      ? '筋トレは部位から、ランニングなどは「有酸素」から記録できます。有酸素は距離か時間だけでもOKです。主な機能をご案内します。'
       : currentStep.body;
   const stepFinalNoteVisible = Boolean(currentStep.isFinal && showSampleClearNote);
   const nextBtnLabel = currentStep.isFinal ? (showSampleClearNote ? 'はじめる' : '完了') : '次へ';

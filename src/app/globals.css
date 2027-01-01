@@ -3258,6 +3258,20 @@ body.is-modal-open {
   margin-bottom: 4px;
 }
 
+.history-day-pr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.history-day-pr-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
 .part-tag-dot {
   width: 7px;
   height: 7px;
@@ -3436,6 +3450,16 @@ body.is-modal-open {
   background: var(--ghost-hover);
 }
 
+.cal-day:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.cal-day.is-selected:focus-visible {
+  outline-color: var(--text);
+}
+
 .cal-day.is-outside {
   opacity: 0.36;
 }
@@ -3566,6 +3590,13 @@ body.is-modal-open {
   margin: 0 0 12px;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.cal-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 /* Mobile bottom nav */

@@ -551,7 +551,7 @@ export function useRealtimeRecord({
     [clearRealtimeErrors, confirmAction, exerciseName, memo, persistDraftState, selectedBodyPart, sets, showToast]
   );
 
-  const resetFormToCreateMode = useCallback((nextDate?: string) => {
+  const resetFormToCreateMode = useCallback((nextDate?: string, nextBodyPart?: BodyPartId) => {
     preEditSnapshotRef.current = null;
     sessionRef.current += 1;
     setInWorkout(false);
@@ -566,7 +566,7 @@ export function useRealtimeRecord({
     setActiveWeightIdx(null);
     setMemo('');
     setExerciseName('');
-    setSelectedBodyPart('chest');
+    setSelectedBodyPart(nextBodyPart && BODY_PART_MAP[nextBodyPart] ? nextBodyPart : 'chest');
     setSets(createDefaultRealtimeSets());
   }, [clearRealtimeErrors]);
 

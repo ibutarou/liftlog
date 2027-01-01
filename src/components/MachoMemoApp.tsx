@@ -102,6 +102,7 @@ export function MachoMemoApp() {
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const tutorialReturnTabRef = useRef<TabId>('record');
   const tutorialReplayModeRef = useRef(false);
+  const lastSelectedCategoryRef = useRef<ExerciseGroup>('chest');
 
   const { theme, toggleTheme } = useTheme();
   const { toasts, showToast, dismissToast, dismissNotice } = useToast();
@@ -154,6 +155,12 @@ export function MachoMemoApp() {
   });
 
   const { inWorkout, editingId, exerciseChange } = recordCtrl;
+
+  useEffect(() => {
+    if (!editingId && !tutorialOpen) {
+      lastSelectedCategoryRef.current = cardioCategorySelected ? 'cardio' : recordCtrl.selectedBodyPart;
+    }
+  }, [cardioCategorySelected, editingId, recordCtrl.selectedBodyPart, tutorialOpen]);
   const cardio = useCardioRecord({
     hydrated: recordCtrl.draftReady && !historyError && !tutorialOpen && !editingId && !inWorkout,
     workouts,
@@ -341,6 +348,7 @@ export function MachoMemoApp() {
   };
 
   const handleSelectCategory = (group: ExerciseGroup) => {
+    lastSelectedCategoryRef.current = group;
     if (group === 'cardio') {
       setCardioCategorySelected(true);
       cardio.clearError();
@@ -361,6 +369,7 @@ export function MachoMemoApp() {
     }
     const targetGroup =
       groupOverride ?? (cardioCategorySelected ? 'cardio' : recordCtrl.selectedBodyPart);
+    lastSelectedCategoryRef.current = targetGroup;
     if (targetGroup === 'cardio') {
       setCardioCategorySelected(true);
       if (recordCtrl.selectedDate) recordCtrl.updateExerciseName('');
@@ -427,6 +436,8 @@ export function MachoMemoApp() {
     setHistoryCalendarYear(today.getFullYear());
     setHistoryCalendarMonth(today.getMonth());
     clearRealtimeDraft();
+    lastSelectedCategoryRef.current = 'chest';
+    setCardioCategorySelected(false);
     recordCtrl.resetFormToCreateMode(formatLocalDate(today));
     setImportStatusBanner(null);
     setSettingsModalOpen(false);
@@ -550,6 +561,8 @@ export function MachoMemoApp() {
       if (mode === 'replace') {
         clearRealtimeDraft();
         cardio.reset();
+        lastSelectedCategoryRef.current = 'chest';
+        setCardioCategorySelected(false);
       }
       recordCtrl.resetFormToCreateMode(formatLocalDate(new Date()));
       if (importResult.workouts.length > 0) {
@@ -723,6 +736,8 @@ export function MachoMemoApp() {
     clearRealtimeDraft();
     setSelectedExercise('');
     setHistorySelectedDate(null);
+    lastSelectedCategoryRef.current = 'chest';
+    setCardioCategorySelected(false);
     recordCtrl.resetFormToCreateMode(formatLocalDate(new Date()));
     handleSelectTab('record', { skipAnimation: true });
     if (typeof window !== 'undefined') {
@@ -753,6 +768,11 @@ export function MachoMemoApp() {
       }
       return prevM + 1;
     });
+  }, []);
+
+  const handleNavigateMonth = useCallback((year: number, monthIndex: number) => {
+    setHistoryCalendarYear(year);
+    setHistoryCalendarMonth(monthIndex);
   }, []);
 
   const handleTodayCalendar = useCallback(() => {
@@ -814,7 +834,7 @@ export function MachoMemoApp() {
             strengthWorkouts={strengthWorkouts}
             cardio={cardio}
             cardioMode={cardioMode}
-            showCardioCategory={hydrated && !tutorialOpen}
+            showCardioCategory={hydrated}
             exercisePresets={exercisePresets}
             selectedDate={cardio.draft?.date ?? recordCtrl.selectedDate}
             onChangeDate={(date) => {
@@ -915,6 +935,7 @@ export function MachoMemoApp() {
             selectedDate={historySelectedDate}
             onPrevMonth={handlePrevMonth}
             onNextMonth={handleNextMonth}
+            onNavigateMonth={handleNavigateMonth}
             onToday={handleTodayCalendar}
             onSelectCalendarDate={handleSelectCalendarDate}
             onClearSelectedDate={() => setHistorySelectedDate(null)}
@@ -923,13 +944,17 @@ export function MachoMemoApp() {
                 handleSelectTab('record');
                 return;
               }
-              if (historyPartFilter === 'cardio') {
+              cardio.clearError();
+              const targetCategory: ExerciseGroup =
+                historyPartFilter === 'all' ? lastSelectedCategoryRef.current : historyPartFilter;
+              if (targetCategory === 'cardio') {
                 setCardioCategorySelected(true);
-              } else if (historyPartFilter !== 'all') {
+                recordCtrl.resetFormToCreateMode(targetDate, recordCtrl.selectedBodyPart);
+              } else {
                 setCardioCategorySelected(false);
-                recordCtrl.selectBodyPart(historyPartFilter);
+                lastSelectedCategoryRef.current = targetCategory;
+                recordCtrl.resetFormToCreateMode(targetDate, targetCategory);
               }
-              recordCtrl.resetFormToCreateMode(targetDate);
               handleSelectTab('record');
               requestAnimationFrame(() => {
                 recordCtrl.inputExerciseRef.current?.focus();

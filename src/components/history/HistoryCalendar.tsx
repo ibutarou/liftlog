@@ -1,8 +1,13 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons/UiIcons';
-import { buildCalendarMonthData } from '@/lib/calculations';
+import { buildCalendarMonthData, formatLocalDate, parseLocalDate } from '@/lib/calculations';
+import {
+  clampDateToMonth,
+  resolveCalendarTabStopDate,
+  shiftCalendarDate,
+} from '@/lib/calendarNav';
 import { formatCardioDistance, matchesHistoryFilter } from '@/lib/cardio';
 import { BODY_PARTS, BODY_PART_MAP } from '@/lib/constants';
 import type { HistoryFilter, WorkoutRecord } from '@/types/workout';
@@ -15,6 +20,7 @@ interface HistoryCalendarProps {
   partFilter: HistoryFilter;
   onPrevMonth: () => void;
   onNextMonth: () => void;
+  onNavigateMonth: (year: number, monthIndex: number) => void;
   onToday: () => void;
   onSelectDate: (dateStr: string) => void;
 }
@@ -27,15 +33,77 @@ export function HistoryCalendar({
   partFilter,
   onPrevMonth,
   onNextMonth,
+  onNavigateMonth,
   onToday,
   onSelectDate,
 }: HistoryCalendarProps) {
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusDateRef = useRef<string | null>(null);
+  const [focusedDate, setFocusedDate] = useState<string | null>(null);
+
   const cal = useMemo(() => {
     if (year === null || monthIndex === null) return null;
     const partFilteredWorkouts =
       partFilter === 'all' ? workouts : workouts.filter((w) => matchesHistoryFilter(w, partFilter));
     return buildCalendarMonthData(partFilteredWorkouts, year, monthIndex, new Date());
   }, [monthIndex, partFilter, workouts, year]);
+
+  const activeTabStopDate = useMemo(() => {
+    if (!cal) return null;
+    return resolveCalendarTabStopDate(cal.cells, selectedDate, focusedDate);
+  }, [cal, focusedDate, selectedDate]);
+
+  useEffect(() => {
+    const pending = pendingFocusDateRef.current;
+    if (!pending || !cal) return;
+    if (!cal.cells.some((c) => c.dateStr === pending && c.inCurrentMonth)) return;
+    pendingFocusDateRef.current = null;
+    setFocusedDate(pending);
+    requestAnimationFrame(() => {
+      const btn = gridRef.current?.querySelector<HTMLButtonElement>(`button[data-cal-date="${pending}"]`);
+      btn?.focus();
+    });
+  }, [cal]);
+
+  const handleStepMonth = (deltaMonth: -1 | 1) => {
+    if (year !== null && monthIndex !== null && focusedDate) {
+      const target = new Date(year, monthIndex + deltaMonth, 1);
+      setFocusedDate(clampDateToMonth(focusedDate, target.getFullYear(), target.getMonth()));
+    }
+    if (deltaMonth === -1) onPrevMonth();
+    else onNextMonth();
+  };
+
+  const handleTodayClick = () => {
+    setFocusedDate(formatLocalDate(new Date()));
+    onToday();
+  };
+
+  const handleDayKeyDown = (ev: React.KeyboardEvent<HTMLButtonElement>, dateStr: string) => {
+    let deltaDays = 0;
+    if (ev.key === 'ArrowRight') deltaDays = 1;
+    else if (ev.key === 'ArrowLeft') deltaDays = -1;
+    else if (ev.key === 'ArrowDown') deltaDays = 7;
+    else if (ev.key === 'ArrowUp') deltaDays = -7;
+    else if (ev.key === 'Home') deltaDays = -parseLocalDate(dateStr).getDay();
+    else if (ev.key === 'End') deltaDays = 6 - parseLocalDate(dateStr).getDay();
+    else return;
+
+    ev.preventDefault();
+    const target = shiftCalendarDate(dateStr, deltaDays);
+    if (year === null || monthIndex === null) return;
+
+    if (target.year !== year || target.monthIndex !== monthIndex) {
+      pendingFocusDateRef.current = target.dateStr;
+      setFocusedDate(target.dateStr);
+      onNavigateMonth(target.year, target.monthIndex);
+      return;
+    }
+
+    setFocusedDate(target.dateStr);
+    const btn = gridRef.current?.querySelector<HTMLButtonElement>(`button[data-cal-date="${target.dateStr}"]`);
+    btn?.focus();
+  };
 
   const summaryLabel = partFilter === 'all' ? '当月' : partFilter === 'cardio' ? '有酸素' : BODY_PART_MAP[partFilter].label;
   const cardioParts = cal
@@ -63,7 +131,7 @@ export function HistoryCalendar({
             id="calPrevMonthBtn"
             className="cal-nav-btn"
             aria-label="前の月"
-            onClick={onPrevMonth}
+            onClick={() => handleStepMonth(-1)}
           >
             <ChevronLeftIcon />
           </button>
@@ -75,12 +143,12 @@ export function HistoryCalendar({
             id="calNextMonthBtn"
             className="cal-nav-btn"
             aria-label="次の月"
-            onClick={onNextMonth}
+            onClick={() => handleStepMonth(1)}
           >
             <ChevronRightIcon />
           </button>
         </div>
-        <button type="button" id="calTodayBtn" className="btn-secondary-sm" onClick={onToday}>
+        <button type="button" id="calTodayBtn" className="btn-secondary-sm" onClick={handleTodayClick}>
           今日
         </button>
       </div>
@@ -101,7 +169,13 @@ export function HistoryCalendar({
         <span className="is-sat">土</span>
       </div>
 
-      <div id="historyCalendarGrid" className="cal-grid" role="grid" aria-label="トレーニング実施カレンダー">
+      <div
+        ref={gridRef}
+        id="historyCalendarGrid"
+        className="cal-grid"
+        role="grid"
+        aria-label="トレーニング実施カレンダー"
+      >
         {cal
           ? cal.cells.map((cell) => {
               const classes = ['cal-day'];
@@ -110,6 +184,7 @@ export function HistoryCalendar({
               if (cell.isToday) classes.push('is-today');
               const isSelected = selectedDate === cell.dateStr;
               if (isSelected) classes.push('is-selected');
+              const isTabStop = cell.dateStr === activeTabStopDate;
 
               const visibleDots = cell.bodyParts.slice(0, cell.hasCardio ? 3 : 4);
               const extraCount = cell.bodyParts.length - visibleDots.length;
@@ -134,10 +209,16 @@ export function HistoryCalendar({
                   type="button"
                   className={classes.join(' ')}
                   data-cal-date={cell.dateStr}
+                  tabIndex={isTabStop ? 0 : -1}
                   aria-pressed={isSelected}
                   aria-label={ariaDetail}
                   title={ariaDetail}
-                  onClick={() => onSelectDate(cell.dateStr)}
+                  onFocus={() => setFocusedDate(cell.dateStr)}
+                  onKeyDown={(ev) => handleDayKeyDown(ev, cell.dateStr)}
+                  onClick={() => {
+                    setFocusedDate(cell.dateStr);
+                    onSelectDate(cell.dateStr);
+                  }}
                 >
                   <span className="cal-day-num">{cell.day}</span>
                   <span className="cal-dots" aria-hidden="true">
