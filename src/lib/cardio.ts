@@ -12,6 +12,7 @@ import type {
   CardioSessionHistoryEntry,
   CardioWorkout,
   CardioWorkoutInput,
+  ExerciseGroup,
   GrowthExerciseSummary,
   HistoryFilter,
   PeriodValue,
@@ -162,7 +163,14 @@ export function makeGrowthExerciseKey(kind: 'strength' | 'cardio', exerciseName:
 }
 
 export function getGrowthExercises(workouts: ReadonlyArray<WorkoutRecord>): GrowthExerciseSummary[] {
-  const map = new Map<string, GrowthExerciseSummary>();
+  const map = new Map<
+    string,
+    {
+      summary: GrowthExerciseSummary;
+      dates: Set<string>;
+      groups: Set<ExerciseGroup>;
+    }
+  >();
   const sorted = sortWorkoutsChronological(workouts);
 
   for (const w of sorted) {
@@ -170,33 +178,49 @@ export function getGrowthExercises(workouts: ReadonlyArray<WorkoutRecord>): Grow
     const norm = normalizeExerciseName(trimmed);
     if (!norm) continue;
     const kind = w.kind === 'cardio' ? 'cardio' : 'strength';
-    const group = w.kind === 'cardio' ? 'cardio' : w.bodyPart;
+    const group: ExerciseGroup = w.kind === 'cardio' ? 'cardio' : w.bodyPart;
+    const dateKey = w.date.trim();
     const key = `${kind}:${norm}`;
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
-        key,
-        kind,
-        name: trimmed,
-        group,
-        count: 1,
-        lastDate: w.date,
+        summary: {
+          key,
+          kind,
+          name: trimmed,
+          group,
+          count: 1,
+          sessionDays: 1,
+          recordCount: 1,
+          hasMultipleGroups: false,
+          lastDate: w.date,
+        },
+        dates: new Set<string>([dateKey]),
+        groups: new Set<ExerciseGroup>([group]),
       });
     } else {
-      existing.name = trimmed;
-      existing.group = group;
-      existing.count += 1;
-      if (w.date >= existing.lastDate) {
-        existing.lastDate = w.date;
+      existing.dates.add(dateKey);
+      existing.groups.add(group);
+      existing.summary.name = trimmed;
+      existing.summary.group = group;
+      existing.summary.sessionDays = existing.dates.size;
+      existing.summary.count = existing.dates.size;
+      existing.summary.recordCount += 1;
+      existing.summary.hasMultipleGroups = existing.groups.size > 1;
+      if (w.date >= existing.summary.lastDate) {
+        existing.summary.lastDate = w.date;
       }
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => {
-    if (a.lastDate !== b.lastDate) return a.lastDate > b.lastDate ? -1 : 1;
-    if (a.count !== b.count) return b.count - a.count;
-    return a.name.localeCompare(b.name, 'ja');
-  });
+  return Array.from(map.values())
+    .map((entry) => entry.summary)
+    .sort((a, b) => {
+      if (a.lastDate !== b.lastDate) return a.lastDate > b.lastDate ? -1 : 1;
+      if (a.sessionDays !== b.sessionDays) return b.sessionDays - a.sessionDays;
+      if (a.recordCount !== b.recordCount) return b.recordCount - a.recordCount;
+      return a.name.localeCompare(b.name, 'ja');
+    });
 }
 
 export function getCardioExerciseHistoryWithPR(

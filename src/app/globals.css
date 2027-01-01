@@ -970,6 +970,17 @@ body.has-timer-dock .app-main {
   color: var(--text-soft);
 }
 
+.exercise-combo-ambiguous-note {
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary-soft-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
 .exercise-combo-option {
   width: 100%;
   min-height: 40px;
@@ -1072,6 +1083,12 @@ body.has-timer-dock .app-main {
 
 .exercise-combo-empty-btn:active {
   background: var(--surface-subtle);
+}
+
+.exercise-combo-create-btn {
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 13px;
 }
 
 .preset-shortcuts-area {
@@ -2064,10 +2081,18 @@ body.is-modal-open {
 /* Growth view */
 .exercise-picker-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   margin-bottom: 12px;
+}
+
+.growth-exercise-meta {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-soft);
+  line-height: 1.4;
 }
 
 .exercise-select-wrap {
@@ -3233,6 +3258,20 @@ body.is-modal-open {
   margin-bottom: 4px;
 }
 
+.history-day-pr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.history-day-pr-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
 .part-tag-dot {
   width: 7px;
   height: 7px;
@@ -3411,6 +3450,16 @@ body.is-modal-open {
   background: var(--ghost-hover);
 }
 
+.cal-day:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+.cal-day.is-selected:focus-visible {
+  outline-color: var(--text);
+}
+
 .cal-day.is-outside {
   opacity: 0.36;
 }
@@ -3541,6 +3590,13 @@ body.is-modal-open {
   margin: 0 0 12px;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.cal-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 /* Mobile bottom nav */

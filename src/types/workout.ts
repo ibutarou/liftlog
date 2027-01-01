@@ -35,12 +35,19 @@ export interface PeriodOption {
   shortLabel: string;
 }
 
+export interface WorkoutSortOrder {
+  createdAt: number;
+  originId: string;
+  path: number[];
+}
+
 interface WorkoutRecordFields {
   id: string;
   date: string;
   exerciseName: string;
   memo: string;
   createdAt: number;
+  order?: WorkoutSortOrder;
 }
 
 export interface Workout extends WorkoutRecordFields {
@@ -73,6 +80,7 @@ export interface WorkoutInput {
   sets: number;
   memo?: string;
   createdAt?: number;
+  order?: WorkoutSortOrder;
 }
 
 export interface RealtimeSetRow {
@@ -209,6 +217,9 @@ export interface GrowthExerciseSummary {
   name: string;
   group: ExerciseGroup;
   count: number;
+  sessionDays: number;
+  recordCount: number;
+  hasMultipleGroups: boolean;
   lastDate: string;
 }
 

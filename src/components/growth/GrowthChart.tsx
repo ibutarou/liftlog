@@ -209,7 +209,7 @@ export function GrowthChart({
   return (
     <div id="growthChartContainer" ref={containerRef} className="chart-container">
       {isSinglePoint ? (
-        <p className="chart-single-caption">※ 2回目以降の記録から推移線が表示されます</p>
+        <p className="chart-single-caption">※ 2日以上の実施記録から推移線が表示されます</p>
       ) : null}
       <div
         ref={wrapRef}

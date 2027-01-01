@@ -8,7 +8,12 @@ import { RadarChart } from '@/components/balance/RadarChart';
 import { calculateBodyPartStats, formatLocalDate, generateBalanceAdvice } from '@/lib/calculations';
 import { formatNumber, formatWeekly } from '@/lib/chartHelpers';
 import { EmptyBarIcon, EmptyRadarIcon } from '@/components/icons/UiIcons';
-import { buildBalanceChart, METRIC_LABELS } from './balanceChart';
+import {
+  buildBalanceChart,
+  buildBreakdownDisplay,
+  METRIC_LABELS,
+  METRIC_UNIT_LABELS,
+} from './balanceChart';
 import { PERIOD_OPTIONS } from '@/lib/constants';
 import type { BalanceChartType, BalanceMetric, PeriodValue, Workout } from '@/types/workout';
 
@@ -209,6 +214,18 @@ export function BalanceView({
               {' · '}{balanceChartType === 'radar' ? '外周' : '右端'}は {chart.max} set/週
             </p>
           )}
+          {!chart.empty && balanceMetric === 'sets' && (
+            <p className="balance-scale">
+              {balanceChartType === 'radar' ? '外周' : '右端'}は最大部位の {formatNumber(chart.max)} set
+              {' · '}割合は全身の合計（{formatNumber(stats.totalSets)} set）に対する比率
+            </p>
+          )}
+          {!chart.empty && balanceMetric === 'volume' && (
+            <p className="balance-scale">
+              {balanceChartType === 'radar' ? '外周' : '右端'}は最大部位の {formatNumber(chart.max)} kg
+              {' · '}割合は全身の合計（{formatNumber(stats.totalVolume)} kg）に対する比率
+            </p>
+          )}
           <details className="balance-help">
             <summary>換算セット数とは</summary>
             <p>主に鍛えた部位を1セット、補助で使った部位を0.5セットとして集計します。フォームや運動強度によって実際の負荷は変わります。</p>
@@ -225,30 +242,36 @@ export function BalanceView({
         <div className="card">
           <div className="card-header-row wrap-gap">
             <h2 className="card-title-sm">部位別内訳</h2>
-            <span className="balance-unit">週平均換算（set/週）</span>
+            <span className="balance-unit">{METRIC_UNIT_LABELS[balanceMetric]}</span>
           </div>
           <div id="balanceBreakdownTable" className="breakdown-list">
-            {stats.parts.map((p) => (
-              <details key={p.id} className={`breakdown-row${p.adjustedSets === 0 ? ' is-zero' : ''}`}>
-                <summary>
-                  <span className="breakdown-name">
-                    <span className="part-dot" style={{ background: p.color }} />
-                    {p.label}
-                  </span>
-                  <span className="breakdown-stats">
-                    <strong>{formatWeekly(p.weeklyAdjustedSets)}</strong>
-                    <span>直接 {formatWeekly(p.weeklyDirectSets)} ＋ 補助 {formatWeekly(p.weeklyIndirectSets)}</span>
-                  </span>
-                </summary>
-                <div className="breakdown-detail">
-                  <div>期間内の換算 {formatNumber(p.adjustedSets)} set（直接 {p.sets} ＋ 補助 {formatNumber(p.indirectSets)}）</div>
-                  <div>直接 {p.trainingDays}日 · 補助を含む {p.involvedDays}日</div>
-                  <div>直接の最終日 {lastRecord(p.lastDirectDate, p.daysSinceDirect)}</div>
-                  <div>補助含む最終日 {lastRecord(p.lastInvolvedDate, p.daysSinceInvolved)}</div>
-                  <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail(p.id)}>{p.label}の詳細を見る ›</button>
-                </div>
-              </details>
-            ))}
+            {stats.parts.map((p) => {
+              const display = buildBreakdownDisplay(p, balanceMetric, stats);
+              return (
+                <details key={p.id} className={`breakdown-row${display.isDimmed ? ' is-zero' : ''}`}>
+                  <summary>
+                    <span className="breakdown-name">
+                      <span className="part-dot" style={{ background: p.color }} />
+                      {p.label}
+                    </span>
+                    <span className="breakdown-stats">
+                      <strong>{display.primary}</strong>
+                      <span>{display.secondary}</span>
+                    </span>
+                  </summary>
+                  <div className="breakdown-detail">
+                    <div>
+                      週平均換算 {formatWeekly(p.weeklyAdjustedSets)} set/週（直接 {formatWeekly(p.weeklyDirectSets)} ＋ 補助 {formatWeekly(p.weeklyIndirectSets)}）
+                    </div>
+                    <div>期間内の換算 {formatNumber(p.adjustedSets)} set（直接 {p.sets} ＋ 補助 {formatNumber(p.indirectSets)}）</div>
+                    <div>直接 {p.trainingDays}日 · 補助を含む {p.involvedDays}日</div>
+                    <div>直接の最終日 {lastRecord(p.lastDirectDate, p.daysSinceDirect)}</div>
+                    <div>補助含む最終日 {lastRecord(p.lastInvolvedDate, p.daysSinceInvolved)}</div>
+                    <button type="button" className="analysis-link" aria-haspopup="dialog" onClick={() => onDetail(p.id)}>{p.label}の詳細を見る ›</button>
+                  </div>
+                </details>
+              );
+            })}
           </div>
         </div>
       </div>

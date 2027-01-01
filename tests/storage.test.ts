@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildWorkoutsFromRealtimeSets, hasUnsavedWorkoutInput } from '@/lib/calculations';
+import {
+  buildWorkoutsFromRealtimeSets,
+  getExerciseHistoryWithPR,
+  getPreviousSessionSets,
+  hasUnsavedWorkoutInput,
+} from '@/lib/calculations';
 import { formForEdit, hasEditChanges, loadEditDraft, saveEditDraft } from '@/lib/editDraft';
-import { changeHistory } from '@/lib/history';
+import { changeHistory, recordChanged } from '@/lib/history';
 import { inspectRecovery, parseRecoveryFile, recoverHistory } from '@/lib/historyRecovery';
 import { isStrengthWorkout } from '@/lib/cardio';
 import { CURRENT_SCHEMA_VERSION, STORAGE_KEYS } from '@/lib/constants';
@@ -483,7 +488,11 @@ describe('storage and JSON import/export', () => {
       expect(new Set(saved.map((w) => w.id)).size).toBe(saved.length);
       const edited = saved.filter(isStrengthWorkout).filter((w) => w.id !== other.id);
       expect(edited).toHaveLength(records);
-      expect(edited[0]).toEqual({ ...original, ...first });
+      expect(edited[0]).toEqual(
+        records > 1
+          ? { ...original, ...first, order: { createdAt: original.createdAt, originId: original.id, path: [0] } }
+          : { ...original, ...first }
+      );
       expect(edited).toMatchObject(built.records);
       expect(edited.reduce((sum, w) => sum + w.sets, 0)).toBe(rows.length);
       expect(edited.reduce((sum, w) => sum + w.weight * w.reps * w.sets, 0)).toBe(volume);
@@ -498,6 +507,141 @@ describe('storage and JSON import/export', () => {
       expect(updateWorkout(history, original.id, first, [{ ...original, reps: 0 }]).updated).toBeNull();
       expect(writes).not.toHaveBeenCalled();
       expect(loadWorkouts()).toEqual(history);
+    });
+
+    it('preserves set order across split edits, re-splits, same createdAt, JSON export/import/merge, and recovery without mutating siblings', async () => {
+      const firstRec = {
+        id: 'bp_1', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス',
+        weight: 60, reps: 10, sets: 2, memo: '', createdAt: 1000,
+      } as const;
+      const laterRec = {
+        id: 'bp_2', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス',
+        weight: 80, reps: 8, sets: 1, memo: '', createdAt: 2000,
+      } as const;
+
+      // Split firstRec (60x10x2) into 60x10x1 and 65x10x1 while laterRec (80x8x1) follows
+      const edit1 = updateWorkout([firstRec, laterRec], firstRec.id,
+        { ...firstRec, weight: 60, reps: 10, sets: 1 },
+        [{ date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 65, reps: 10, sets: 1, memo: '' }]
+      );
+      expect(edit1.save.status).toBe('saved');
+
+      // Sibling record must remain untouched so concurrent edits on laterRec do not false-conflict
+      const savedLater = edit1.workouts.find((w) => w.id === laterRec.id);
+      expect(recordChanged(laterRec, savedLater)).toBe(false);
+
+      const readSetOrder = (list: ReturnType<typeof loadWorkouts>) =>
+        getPreviousSessionSets(list.filter(isStrengthWorkout), 'ベンチプレス', '2027-01-02')?.sets;
+
+      expect(readSetOrder(edit1.workouts)).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 65, reps: 10 },
+        { weight: 80, reps: 8 },
+      ]);
+      expect(readSetOrder(loadWorkouts())).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 65, reps: 10 },
+        { weight: 80, reps: 8 },
+      ]);
+
+      // Growth setDetails must follow the exact execution order
+      const growthDay = getExerciseHistoryWithPR(loadWorkouts().filter(isStrengthWorkout), 'ベンチプレス').entries[0];
+      expect(growthDay.setDetails.map((d) => [d.weight, d.reps, d.sets])).toEqual([
+        [60, 10, 1],
+        [65, 10, 1],
+        [80, 8, 1],
+      ]);
+
+      // Re-edit the split middle record into two sets (62.5 and 67.5)
+      const splitMid = edit1.workouts.find((w) => isStrengthWorkout(w) && w.weight === 65)!;
+      const edit2 = updateWorkout(edit1.workouts, splitMid.id,
+        { date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 62.5, reps: 10, sets: 1, memo: '' },
+        [{ date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 67.5, reps: 9, sets: 1, memo: '' }]
+      );
+      expect(readSetOrder(edit2.workouts)).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 62.5, reps: 10 },
+        { weight: 67.5, reps: 9 },
+        { weight: 80, reps: 8 },
+      ]);
+
+      // Export JSON -> restore into an empty environment (replace)
+      const exported = exportWorkoutsJson(edit2.workouts);
+      const parsed = parseWorkoutsJson(exported);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) throw new Error(parsed.error);
+      setGlobalLocalStorage(createMockStorage({
+        [STORAGE_KEYS.workouts]: JSON.stringify([]),
+        [STORAGE_KEYS.meta]: JSON.stringify({ initialized: true, isSample: false, tutorialCompleted: true }),
+      }));
+      const replaced = applyImportedWorkouts([], parsed.workouts, 'replace');
+      expect(replaced.save.status).toBe('saved');
+      expect(readSetOrder(loadWorkouts())).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 62.5, reps: 10 },
+        { weight: 67.5, reps: 9 },
+        { weight: 80, reps: 8 },
+      ]);
+
+      // Merge import with duplicate IDs preserves order
+      const partialExisting = replaced.workouts.filter((w) => w.id === firstRec.id || w.id === laterRec.id);
+      const merged = applyImportedWorkouts(partialExisting, parsed.workouts, 'merge');
+      expect(merged.duplicateCount).toBe(2);
+      expect(readSetOrder(merged.workouts)).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 62.5, reps: 10 },
+        { weight: 67.5, reps: 9 },
+        { weight: 80, reps: 8 },
+      ]);
+
+      // Recovery from corrupt localStorage restores exact order
+      const sessionStore = new Map<string, string>();
+      vi.stubGlobal('sessionStorage', {
+        getItem: (k: string) => sessionStore.get(k) ?? null,
+        setItem: (k: string, v: string) => { sessionStore.set(k, v); },
+        removeItem: (k: string) => { sessionStore.delete(k); },
+      });
+      localStorage.setItem(STORAGE_KEYS.workouts, '{broken');
+      const damaged = inspectRecovery();
+      expect(damaged?.issue).toBe('history');
+      await recoverHistory(damaged!, parseRecoveryFile(exported));
+      expect(readSetOrder(loadWorkouts())).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 62.5, reps: 10 },
+        { weight: 67.5, reps: 9 },
+        { weight: 80, reps: 8 },
+      ]);
+    });
+
+    it('preserves split order when two existing records share the exact same createdAt and rejects malformed order fields', () => {
+      const a = {
+        id: 'a_rec', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス',
+        weight: 60, reps: 10, sets: 2, memo: '', createdAt: 1000,
+      } as const;
+      const b = {
+        id: 'b_rec', date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス',
+        weight: 80, reps: 8, sets: 1, memo: '', createdAt: 1000,
+      } as const;
+      const res = updateWorkout([a, b], a.id,
+        { ...a, sets: 1 },
+        [{ date: '2027-01-01', bodyPart: 'chest', exerciseName: 'ベンチプレス', weight: 65, reps: 10, sets: 1, memo: '' }]
+      );
+      expect(getPreviousSessionSets(res.workouts.filter(isStrengthWorkout), 'ベンチプレス', '2027-01-02')?.sets).toEqual([
+        { weight: 60, reps: 10 },
+        { weight: 65, reps: 10 },
+        { weight: 80, reps: 8 },
+      ]);
+
+      // Malformed order is rejected by sanitizeWorkout and parseWorkoutsJson
+      expect(sanitizeWorkout({ ...a, order: { createdAt: 1000, originId: 'a', path: [] } })).toBeNull();
+      expect(sanitizeWorkout({ ...a, order: { createdAt: 1000, originId: 'a', path: [-1] } })).toBeNull();
+      expect(sanitizeWorkout({ ...a, order: { createdAt: 'bad', originId: 'a', path: [0] } })).toBeNull();
+      expect(sanitizeWorkout({ ...a, order: 'invalid' })).toBeNull();
+
+      const badImport = parseWorkoutsJson(JSON.stringify([
+        { ...a, order: { createdAt: 1000, originId: '', path: [0] } },
+      ]));
+      expect(badImport.ok).toBe(false);
     });
   });
 

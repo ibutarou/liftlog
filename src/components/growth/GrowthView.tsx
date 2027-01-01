@@ -224,10 +224,12 @@ export function GrowthView({
                 <option value="">記録がありません</option>
               ) : (
                 exercises.map((ex) => {
-                  const groupLabel = EXERCISE_GROUP_MAP[ex.group]?.label ?? '';
+                  const groupLabel = ex.hasMultipleGroups
+                    ? '複数部位'
+                    : EXERCISE_GROUP_MAP[ex.group]?.label ?? '';
                   return (
                     <option key={ex.key} value={ex.key}>
-                      {ex.name}（{groupLabel} · {ex.count}回）
+                      {ex.name}（{groupLabel}・累計{ex.sessionDays}日）
                     </option>
                   );
                 })
@@ -237,6 +239,15 @@ export function GrowthView({
               <ChevronDownIcon />
             </span>
           </div>
+          {resolvedExercise ? (
+            <p id="growthExerciseCountMeta" className="growth-exercise-meta">
+              累計 {resolvedExercise.sessionDays}日
+              {isFiltered ? ` ・ ${periodLabel} ${totalSessions}日` : ''}
+              {resolvedExercise.recordCount !== resolvedExercise.sessionDays
+                ? `（保存記録 ${resolvedExercise.recordCount}件）`
+                : ''}
+            </p>
+          ) : null}
         </div>
 
         <div id="growthKpiGrid" className="kpi-grid">
@@ -336,7 +347,7 @@ export function GrowthView({
               </div>
               <div className={`kpi-card${latestStrengthIsPR ? ' is-highlight' : ''}`}>
                 <div className="kpi-label">
-                  最新セッション（{latestStrength ? formatShortDate(latestStrength.date) : '—'}）
+                  直近の実施日（{latestStrength ? formatShortDate(latestStrength.date) : '—'}）
                 </div>
                 <div className="kpi-value">
                   {latestStrength
@@ -344,7 +355,7 @@ export function GrowthView({
                     : '—'}
                 </div>
                 <div className="kpi-sub">
-                  {latestStrengthIsPR ? '最新回で自己ベスト更新' : `記録数: ${strengthHistory.totalSessions} 回`}
+                  {latestStrengthIsPR ? '最新日で自己ベスト更新' : `累計実施: ${strengthHistory.totalSessions}日`}
                 </div>
               </div>
             </>
@@ -393,8 +404,8 @@ export function GrowthView({
                   {latestStrengthIsPR
                     ? '全期間PR更新'
                     : hasPeriodEntries
-                    ? `期間内記録: ${strengthHistory.totalSessions} 回`
-                    : '選択期間の記録なし'}
+                    ? `${periodLabel}: 実施${strengthHistory.totalSessions}日（累計${strengthHistory.allTimeTotalSessions}日）`
+                    : `選択期間の実施なし（累計${strengthHistory.allTimeTotalSessions}日）`}
                 </div>
               </div>
             </>
@@ -448,7 +459,7 @@ export function GrowthView({
           <div className="chart-legend-row">
             <span className="legend-item">
               <span className="legend-dot is-indigo" />
-              各セッション
+              各実施日
             </span>
             <span className="legend-item">
               <span className="legend-dot is-gold" />
@@ -495,7 +506,7 @@ export function GrowthView({
               <p className="chart-formula-note">
                 ペース：<code>時間 ÷ 距離（1kmあたりの所要時間）</code>
                 <span className="chart-formula-sub">
-                  ※ペースグラフは速い記録ほど上に表示されます。同日に複数記録がある場合は合計距離・合計時間・加重平均ペースで集計します
+                  ※ペースグラフは速い記録ほど上に表示されます。同日に複数記録がある場合は合計距離・合計時間・距離と時間の両方がある記録による加重平均ペースで集計します
                 </span>
               </p>
             </details>
@@ -521,7 +532,7 @@ export function GrowthView({
           <h2 className="card-title-sm">この種目の推移履歴</h2>
           {isScrollableRight && <span className="history-scroll-hint">横にスワイプ →</span>}
           <span id="growthHistoryCount" className="muted-badge">
-            {exercises.length === 0 ? '0件' : `${totalSessions} 件`}
+            {exercises.length === 0 ? '0日' : `${periodLabel}・実施${totalSessions}日`}
           </span>
         </div>
         <div
@@ -561,13 +572,13 @@ export function GrowthView({
                                 type="button"
                                 className="session-breakdown-toggle"
                                 aria-expanded={expanded}
-                                aria-label={`${entry.date}の内訳、${entry.details.length}件`}
+                                aria-label={`${entry.date}の内訳、記録${entry.details.length}件`}
                                 onClick={() => setExpandedId(expanded ? null : entry.id)}
                               >
                                 <span className="date-full">{entry.date}</span>
                                 <span className="date-short">{formatShortDate(entry.date)}</span>
                                 <span>
-                                  {entry.details.length}件 {expanded ? '▴' : '▾'}
+                                  記録{entry.details.length}件 {expanded ? '▴' : '▾'}
                                 </span>
                               </button>
                             ) : (
@@ -680,7 +691,7 @@ export function GrowthView({
                                 type="button"
                                 className="session-breakdown-toggle"
                                 aria-expanded={expanded}
-                                aria-label={`${entry.date}の内訳、${weightLabel} × ${entry.reps}回、計${entry.sets}セット`}
+                                aria-label={`${entry.date}の内訳、${weightLabel} × ${entry.reps}回、計${entry.sets}セット、記録${entry.recordIds.length}件`}
                                 title={entry.setDetails
                                   .map((set) => `${formatWeightDisplay(set.weight)} × ${set.reps}回 × ${set.sets}セット`)
                                   .join(' / ')}
@@ -690,7 +701,7 @@ export function GrowthView({
                                   {weightLabel} × {entry.reps}回
                                 </span>
                                 <span>
-                                  計{entry.sets}セット {expanded ? '▴' : '▾'}
+                                  計{entry.sets}セット・記録{entry.recordIds.length}件 {expanded ? '▴' : '▾'}
                                 </span>
                               </button>
                             ) : (
@@ -754,7 +765,7 @@ export function GrowthView({
             className="btn-secondary-sm list-load-more-btn"
             onClick={() => setVisibleCount((prev) => prev + GROWTH_HISTORY_PAGE_SIZE)}
           >
-            さらに表示（残り {totalListCount - visibleCount} 件）
+            さらに表示（残り {totalListCount - visibleCount} 日）
           </button>
         ) : null}
       </div>

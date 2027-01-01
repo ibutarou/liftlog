@@ -231,10 +231,26 @@ export function RadarChart({ points, max, metric }: BalanceChart) {
           <>
             <div className="tooltip-date">{activePoint.part.label}</div>
             <div className="tooltip-metrics">
-              <strong>週平均換算 {formatWeekly(activePoint.part.weeklyAdjustedSets)} set/週</strong>
-              <span>直接 {formatWeekly(activePoint.part.weeklyDirectSets)} ＋ 補助 {formatWeekly(activePoint.part.weeklyIndirectSets)} set/週</span>
-              <span>期間内の直接記録 {activePoint.part.sets} set（{activePoint.part.setsShare}%）</span>
-              <span>総重量 {formatNumber(activePoint.part.volume)} kg（{activePoint.part.volumeShare}%）</span>
+              {metric === 'sets' ? (
+                <>
+                  <strong>直接セット {activePoint.detail}</strong>
+                  <span>週平均換算 {formatWeekly(activePoint.part.weeklyAdjustedSets)} set/週（直接 {formatWeekly(activePoint.part.weeklyDirectSets)} ＋ 補助 {formatWeekly(activePoint.part.weeklyIndirectSets)}）</span>
+                  <span>総重量 {formatNumber(activePoint.part.volume)} kg（{activePoint.part.volumeShare}%）</span>
+                </>
+              ) : metric === 'volume' ? (
+                <>
+                  <strong>ボリューム {activePoint.detail}</strong>
+                  <span>週平均換算 {formatWeekly(activePoint.part.weeklyAdjustedSets)} set/週（直接 {formatWeekly(activePoint.part.weeklyDirectSets)} ＋ 補助 {formatWeekly(activePoint.part.weeklyIndirectSets)}）</span>
+                  <span>期間内の直接記録 {activePoint.part.sets} set（{activePoint.part.setsShare}%）</span>
+                </>
+              ) : (
+                <>
+                  <strong>週平均換算 {formatWeekly(activePoint.part.weeklyAdjustedSets)} set/週</strong>
+                  <span>直接 {formatWeekly(activePoint.part.weeklyDirectSets)} ＋ 補助 {formatWeekly(activePoint.part.weeklyIndirectSets)} set/週</span>
+                  <span>期間内の直接記録 {activePoint.part.sets} set（{activePoint.part.setsShare}%）</span>
+                  <span>総重量 {formatNumber(activePoint.part.volume)} kg（{activePoint.part.volumeShare}%）</span>
+                </>
+              )}
             </div>
           </>
         ) : null}

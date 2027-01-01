@@ -138,6 +138,21 @@ function isWorkoutLike(item: unknown): item is WorkoutRecord {
   return Boolean(item && typeof item === 'object' && !Array.isArray(item));
 }
 
+function compareOrderPaths(
+  a: readonly number[] | undefined,
+  b: readonly number[] | undefined
+): number {
+  const pathA = a ?? [];
+  const pathB = b ?? [];
+  const len = Math.max(pathA.length, pathB.length);
+  for (let i = 0; i < len; i += 1) {
+    const va = i < pathA.length ? pathA[i] : -1;
+    const vb = i < pathB.length ? pathB[i] : -1;
+    if (va !== vb) return va - vb;
+  }
+  return 0;
+}
+
 export function sortWorkoutsChronological<T extends WorkoutRecord>(workouts: ReadonlyArray<T>): T[];
 export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): WorkoutRecord[];
 export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): WorkoutRecord[] {
@@ -146,9 +161,16 @@ export function sortWorkoutsChronological(workouts: ReadonlyArray<unknown>): Wor
     const dateA = typeof a.date === 'string' ? a.date : '';
     const dateB = typeof b.date === 'string' ? b.date : '';
     if (dateA !== dateB) return dateA < dateB ? -1 : 1;
-    const ca = Number(a.createdAt) || 0;
-    const cb = Number(b.createdAt) || 0;
+    const orderA = a.order;
+    const orderB = b.order;
+    const ca = orderA ? Number(orderA.createdAt) || 0 : Number(a.createdAt) || 0;
+    const cb = orderB ? Number(orderB.createdAt) || 0 : Number(b.createdAt) || 0;
     if (ca !== cb) return ca - cb;
+    const originA = orderA ? String(orderA.originId || '') : String(a.id || '');
+    const originB = orderB ? String(orderB.originId || '') : String(b.id || '');
+    if (originA !== originB) return originA.localeCompare(originB);
+    const pathCmp = compareOrderPaths(orderA?.path, orderB?.path);
+    if (pathCmp !== 0) return pathCmp;
     return String(a.id || '').localeCompare(String(b.id || ''));
   });
 }

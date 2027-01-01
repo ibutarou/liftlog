@@ -211,19 +211,20 @@ export function CardioGrowthChart({
   }, [activePoint, layout.H, layout.W]);
 
   if (validEntries.length === 0) {
+    const dayCount = history.entries.length;
     const metricEmptyTitle =
-      history.entries.length === 0
+      dayCount === 0
         ? emptyTitle || '選択した種目の記録がまだありません'
         : metric === 'distance'
-        ? '距離の記録がありません'
+        ? `実施${dayCount}日・距離の記録なし`
         : metric === 'duration'
-        ? '時間の記録がありません'
-        : 'ペースを計算できる記録がありません';
+        ? `実施${dayCount}日・時間の記録なし`
+        : `実施${dayCount}日・ペースを計算できる日なし`;
     const metricEmptySub =
-      history.entries.length === 0
+      dayCount === 0
         ? emptySubtitle || '「記録」タブから有酸素運動を登録すると、距離・時間・ペースの推移が表示されます。'
         : metric === 'pace'
-        ? '距離と時間の両方を入力した記録があると、1kmあたりのペース推移が表示されます。'
+        ? '同じ記録に距離と時間の両方が入力された日のみ、1kmあたりのペースを算出します。'
         : '別の指標に切り替えるか、該当する数値を記録してください。';
 
     return (
@@ -260,6 +261,12 @@ export function CardioGrowthChart({
       (idx % labelStep === 0 && points.length - 1 - idx >= minLastGap)
   );
   const isSinglePoint = points.length === 1;
+  const hasExcludedDays = validEntries.length < history.entries.length;
+  const excludedCaption = hasExcludedDays
+    ? metric === 'pace'
+      ? `※ 実施${history.entries.length}日のうち、ペースを計算できる${validEntries.length}日を表示`
+      : `※ 実施${history.entries.length}日のうち、${metric === 'distance' ? '距離' : '時間'}の記録がある${validEntries.length}日を表示`
+    : null;
   const unitLabel =
     metric === 'distance'
       ? 'km (距離)'
@@ -269,8 +276,9 @@ export function CardioGrowthChart({
 
   return (
     <div id="growthChartContainer" ref={containerRef} className="chart-container">
+      {excludedCaption ? <p className="chart-single-caption">{excludedCaption}</p> : null}
       {isSinglePoint ? (
-        <p className="chart-single-caption">※ 2回目以降の記録から推移線が表示されます</p>
+        <p className="chart-single-caption">※ 2日以上の実施記録から推移線が表示されます</p>
       ) : null}
       <div
         ref={wrapRef}

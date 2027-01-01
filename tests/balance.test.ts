@@ -1,7 +1,11 @@
 import { isStrengthWorkout } from '@/lib/cardio';
 
 import { describe, expect, it } from 'vitest';
-import { buildBalanceChart } from '@/components/balance/balanceChart';
+import {
+  buildBalanceChart,
+  buildBreakdownDisplay,
+  METRIC_UNIT_LABELS,
+} from '@/components/balance/balanceChart';
 import { calculateBodyPartStats, generateBalanceAdvice, normalizeForSearch } from '@/lib/calculations';
 import { BODY_PARTS } from '@/lib/constants';
 import { EXERCISE_PROFILES } from '@/lib/exerciseProfiles';
@@ -154,5 +158,58 @@ describe('詳細分析', () => {
     expect(generateBalanceAdvice(statsFor(workouts))).toHaveLength(3);
     expect(balanceDetails(workouts,14,today).previous).toBeNull();
     expect(balanceDetails(workouts,'all',today).previous).toBeNull();
+  });
+
+  it('部位別内訳の表示値と単位が選択指標に連動し、補助のみ・自重のみを区別する (#10)', () => {
+    const benchStats = statsFor([record('chest', 'ベンチプレス', 6, today, 60)], 14);
+    const chest = benchStats.parts.find((p) => p.id === 'chest')!;
+    const arms = benchStats.parts.find((p) => p.id === 'arms')!;
+    const legs = benchStats.parts.find((p) => p.id === 'legs')!;
+
+    expect(METRIC_UNIT_LABELS.weeklyAdjusted).toContain('set/週');
+    expect(METRIC_UNIT_LABELS.sets).toContain('直接セット');
+    expect(METRIC_UNIT_LABELS.volume).toContain('ボリューム');
+
+    // Indirect-only arms: weeklyAdjusted shows 3.0 set/週, sets shows 0 set (0%) + 補助のみ, volume shows 0% (0 kg)
+    expect(buildBreakdownDisplay(arms, 'weeklyAdjusted', benchStats)).toEqual({
+      primary: '3.0 set/週',
+      secondary: '直接 0.0 ＋ 補助 3.0',
+      isDimmed: false,
+    });
+    expect(buildBreakdownDisplay(arms, 'sets', benchStats)).toEqual({
+      primary: '0 set（0%）',
+      secondary: '補助のみ（補助 3 set）',
+      isDimmed: false,
+    });
+    expect(buildBreakdownDisplay(arms, 'volume', benchStats)).toEqual({
+      primary: '0%（0 kg）',
+      secondary: '補助のみ（補助 3 set）',
+      isDimmed: false,
+    });
+
+    // Direct chest matches buildBalanceChart values
+    const setsChart = buildBalanceChart(benchStats.parts, 'sets');
+    const volChart = buildBalanceChart(benchStats.parts, 'volume');
+    expect(buildBreakdownDisplay(chest, 'sets', benchStats).primary).toBe(
+      setsChart.points.find((pt) => pt.part.id === 'chest')?.detail
+    );
+    expect(buildBreakdownDisplay(chest, 'volume', benchStats).primary).toBe(
+      volChart.points.find((pt) => pt.part.id === 'chest')?.detail
+    );
+
+    // Uninvolved legs stay dimmed across all metrics
+    expect(buildBreakdownDisplay(legs, 'weeklyAdjusted', benchStats).isDimmed).toBe(true);
+    expect(buildBreakdownDisplay(legs, 'sets', benchStats).isDimmed).toBe(true);
+    expect(buildBreakdownDisplay(legs, 'volume', benchStats).isDimmed).toBe(true);
+
+    // Bodyweight-only period shows — with reason on volume metric while keeping sets intact
+    const bwStats = statsFor([record('back', '懸垂（チンニング）', 3, today, 0)], 14);
+    const back = bwStats.parts.find((p) => p.id === 'back')!;
+    expect(buildBreakdownDisplay(back, 'volume', bwStats)).toEqual({
+      primary: '—',
+      secondary: '自重のみ（直接 3 set・総重量0kg）',
+      isDimmed: false,
+    });
+    expect(buildBreakdownDisplay(back, 'sets', bwStats).primary).toBe('3 set（100%）');
   });
 });

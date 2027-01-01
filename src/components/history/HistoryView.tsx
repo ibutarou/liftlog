@@ -6,18 +6,15 @@ import { HistoryCalendar } from '@/components/history/HistoryCalendar';
 import {
   calculateOneRM,
   calculateVolume,
-  computeAllPRRecordIds,
   formatWeightDisplay,
-  normalizeExerciseName,
   sortWorkoutsNewestFirst,
 } from '@/lib/calculations';
+import { matchesHistorySearchQuery } from '@/lib/exerciseSearch';
+import { buildHistoryPRDetails, makeHistoryPRGroupKey } from '@/lib/prDetails';
 
 const HISTORY_PAGE_SIZE = 50;
 import {
-  computeCardioPRRecordIds,
   formatCardioSummary,
-  isCardioWorkout,
-  isStrengthWorkout,
   matchesHistoryFilter,
 } from '@/lib/cardio';
 import { formatNumber } from '@/lib/chartHelpers';
@@ -37,6 +34,7 @@ interface HistoryViewProps {
   selectedDate: string | null;
   onPrevMonth: () => void;
   onNextMonth: () => void;
+  onNavigateMonth: (year: number, monthIndex: number) => void;
   onToday: () => void;
   onSelectCalendarDate: (dateStr: string) => void;
   onClearSelectedDate: () => void;
@@ -60,6 +58,7 @@ export function HistoryView({
   selectedDate,
   onPrevMonth,
   onNextMonth,
+  onNavigateMonth,
   onToday,
   onSelectCalendarDate,
   onClearSelectedDate,
@@ -89,26 +88,35 @@ export function HistoryView({
     setVisibleCount(HISTORY_PAGE_SIZE);
   }, [partFilter, searchQuery, selectedDate]);
 
-  const prIds = useMemo(() => {
-    const ids = computeAllPRRecordIds(workouts.filter(isStrengthWorkout));
-    for (const id of computeCardioPRRecordIds(workouts.filter(isCardioWorkout))) {
-      ids.add(id);
-    }
-    return ids;
-  }, [workouts]);
+  const prDetails = useMemo(() => buildHistoryPRDetails(workouts), [workouts]);
 
   const filtered = useMemo(() => {
-    const query = normalizeExerciseName(searchQuery);
     return sortWorkoutsNewestFirst(workouts).filter((w) => {
       if (selectedDate && w.date !== selectedDate) return false;
       if (!matchesHistoryFilter(w, partFilter)) return false;
-      if (query) {
-        const hay = `${w.exerciseName} ${w.memo || ''}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
+      if (!matchesHistorySearchQuery(w, searchQuery)) return false;
       return true;
     });
   }, [partFilter, searchQuery, selectedDate, workouts]);
+
+  const visibleCountByPRGroup = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const w of filtered) {
+      const key = makeHistoryPRGroupKey(w);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [filtered]);
+
+  const dayStatusForSelectedDate = useMemo(() => {
+    if (!selectedDate) return null;
+    const allOnDate = workouts.filter((w) => w.date === selectedDate);
+    const partOnDate = allOnDate.filter((w) => matchesHistoryFilter(w, partFilter));
+    return {
+      totalOnDate: allOnDate.length,
+      partOnDate: partOnDate.length,
+    };
+  }, [partFilter, selectedDate, workouts]);
 
   const filterItems: ReadonlyArray<{ id: HistoryFilter; label: string }> = [
     { id: 'all', label: 'すべて' },
@@ -164,6 +172,7 @@ export function HistoryView({
           partFilter={partFilter}
           onPrevMonth={onPrevMonth}
           onNextMonth={onNextMonth}
+          onNavigateMonth={onNavigateMonth}
           onToday={onToday}
           onSelectDate={onSelectCalendarDate}
         />
@@ -237,87 +246,173 @@ export function HistoryView({
             {filtered.length === 0 ? (
               selectedDate ? (
                 <div className="cal-empty-callout">
-                  <p>{selectedDate} に一致するトレーニング記録はありません。</p>
-                  <button
-                    type="button"
-                    className="btn-secondary-sm"
-                    data-add-for-date={selectedDate}
-                    onClick={() => onAddForDate(selectedDate)}
-                  >
-                    この日 ({selectedDate}) に記録を追加
-                  </button>
+                  {searchQuery.trim() !== '' && (dayStatusForSelectedDate?.totalOnDate ?? 0) > 0 ? (
+                    <>
+                      <p>検索条件に一致する記録はありません。</p>
+                      <div className="cal-empty-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          onClick={() => onChangeSearchQuery('')}
+                        >
+                          検索を解除
+                        </button>
+                      </div>
+                    </>
+                  ) : (dayStatusForSelectedDate?.totalOnDate ?? 0) > 0 && partFilter !== 'all' ? (
+                    <>
+                      <p>
+                        {selectedDate} に{activeFilterLabel}の記録はありません。
+                      </p>
+                      <div className="cal-empty-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          onClick={() => onChangePartFilter('all')}
+                        >
+                          この日の全記録を見る
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          data-add-for-date={selectedDate}
+                          onClick={() => onAddForDate(selectedDate)}
+                        >
+                          この日に{activeFilterLabel}の記録を追加
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>{selectedDate} の記録はありません。</p>
+                      <div className="cal-empty-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          data-add-for-date={selectedDate}
+                          onClick={() => onAddForDate(selectedDate)}
+                        >
+                          {partFilter === 'all'
+                            ? `この日 (${selectedDate}) に記録を追加`
+                            : `この日に${activeFilterLabel}の記録を追加`}
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : workouts.length === 0 ? (
                 <p className="empty-muted">
                   まだトレーニング履歴がありません。「記録」タブから最初のワークアウトを登録しましょう。
                 </p>
+              ) : searchQuery.trim() !== '' ? (
+                <div className="cal-empty-callout">
+                  <p>検索条件に一致する記録はありません。</p>
+                  <div className="cal-empty-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary-sm"
+                      onClick={() => onChangeSearchQuery('')}
+                    >
+                      検索を解除
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <p className="empty-muted">条件に一致する履歴がありません。</p>
               )
             ) : (
-              filtered.slice(0, visibleCount).map((w, index) => {
-                const part = w.kind === 'cardio' ? { label: '有酸素', color: 'var(--text-muted)' } : BODY_PART_MAP[w.bodyPart];
-                const summary =
-                  w.kind === 'cardio'
-                    ? formatCardioSummary(w, { includePace: true })
-                    : `${formatWeightDisplay(w.weight)} × ${w.reps}回`;
-                const isPR = prIds.has(w.id);
+              (() => {
+                const shownDayPRGroups = new Set<string>();
+                return filtered.slice(0, visibleCount).map((w, index) => {
+                  const part =
+                    w.kind === 'cardio' ? { label: '有酸素', color: 'var(--text-muted)' } : BODY_PART_MAP[w.bodyPart];
+                  const summary =
+                    w.kind === 'cardio'
+                      ? formatCardioSummary(w, { includePace: true })
+                      : `${formatWeightDisplay(w.weight)} × ${w.reps}回`;
+                  const oneRMPR = prDetails.oneRMByRecordId.get(w.id);
+                  const groupKey = makeHistoryPRGroupKey(w);
+                  const dayPR =
+                    !shownDayPRGroups.has(groupKey) ? prDetails.dayPRByGroupKey.get(groupKey) : undefined;
+                  if (dayPR) {
+                    shownDayPRGroups.add(groupKey);
+                  }
+                  const isPartialDayPR = Boolean(
+                    dayPR && (visibleCountByPRGroup.get(groupKey) ?? 0) < dayPR.totalRecordCount
+                  );
 
-                return (
-                  <div
-                    key={w.id}
-                    className="history-item-card"
-                    tabIndex={-1}
-                    role="group"
-                    aria-label={`${w.date} ${w.exerciseName} ${summary}`}
-                  >
-                    <div className="history-item-main">
-                      <div className="history-item-top">
-                        <span className="part-tag">
-                          <span className="part-tag-dot" style={{ background: part.color }} aria-hidden="true" />
-                          {part.label}
-                        </span>
-                        <span className="history-date">{w.date}</span>
-                        <span className="history-exercise">{w.exerciseName}</span>
-                        {isPR ? <span className="pr-pill">★ 自己ベスト</span> : null}
+                  return (
+                    <div
+                      key={w.id}
+                      className="history-item-card"
+                      tabIndex={-1}
+                      role="group"
+                      aria-label={`${w.date} ${w.exerciseName} ${summary}`}
+                    >
+                      <div className="history-item-main">
+                        <div className="history-item-top">
+                          <span className="part-tag">
+                            <span className="part-tag-dot" style={{ background: part.color }} aria-hidden="true" />
+                            {part.label}
+                          </span>
+                          <span className="history-date">{w.date}</span>
+                          <span className="history-exercise">{w.exerciseName}</span>
+                          {oneRMPR !== undefined ? (
+                            <span className="pr-pill">★ 推定1RM更新 {formatNumber(oneRMPR)}kg</span>
+                          ) : null}
+                        </div>
+                        {dayPR ? (
+                          <div className="history-day-pr-row">
+                            {dayPR.metrics.map((metric) => (
+                              <span key={metric.kind} className="pr-pill is-day-pr">
+                                ★ {metric.label} {metric.valueText}
+                              </span>
+                            ))}
+                            {isPartialDayPR ? (
+                              <span className="history-day-pr-note">当日の全記録で集計</span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <div className="history-metrics">
+                          {w.kind === 'cardio' ? (
+                            summary
+                          ) : w.weight === 0 ? (
+                            <>
+                              {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット（計
+                              {w.reps * w.sets}回） ／ 推定1RM <strong>—</strong> ／ 総ボリューム <strong>—</strong>
+                            </>
+                          ) : (
+                            <>
+                              {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット ／ 推定1RM{' '}
+                              <strong>{formatNumber(calculateOneRM(w.weight, w.reps))}kg</strong> ／ 総ボリューム{' '}
+                              <strong>{formatNumber(calculateVolume(w.weight, w.reps, w.sets))}kg</strong>
+                            </>
+                          )}
+                        </div>
+                        {w.memo ? <p className="history-memo">{w.memo}</p> : null}
                       </div>
-                      <div className="history-metrics">
-                        {w.kind === 'cardio' ? summary : w.weight === 0 ? (
-                          <>
-                            {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット（計
-                            {w.reps * w.sets}回） ／ 推定1RM <strong>—</strong> ／ 総ボリューム <strong>—</strong>
-                          </>
-                        ) : (
-                          <>
-                            {formatWeightDisplay(w.weight, formatNumber)} × {w.reps}回 × {w.sets}セット ／ 推定1RM{' '}
-                            <strong>{formatNumber(calculateOneRM(w.weight, w.reps))}kg</strong> ／ 総ボリューム{' '}
-                            <strong>{formatNumber(calculateVolume(w.weight, w.reps, w.sets))}kg</strong>
-                          </>
-                        )}
+                      <div className="history-item-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary-sm"
+                          data-edit-id={w.id}
+                          onClick={() => onEditWorkout(w.id)}
+                        >
+                          編集
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-danger-sm"
+                          data-delete-id={w.id}
+                          onClick={() => void deleteRecord(w.id, index)}
+                        >
+                          削除
+                        </button>
                       </div>
-                      {w.memo ? <p className="history-memo">{w.memo}</p> : null}
                     </div>
-                    <div className="history-item-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary-sm"
-                        data-edit-id={w.id}
-                        onClick={() => onEditWorkout(w.id)}
-                      >
-                        編集
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-danger-sm"
-                        data-delete-id={w.id}
-                        onClick={() => void deleteRecord(w.id, index)}
-                      >
-                        削除
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+                  );
+                });
+              })()
             )}
           </div>
           {filtered.length > visibleCount ? (
